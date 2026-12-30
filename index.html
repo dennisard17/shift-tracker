@@ -15,6 +15,13 @@
   <main>
     <p id="storage-error" class="error" role="alert" hidden></p>
 
+    <section id="total" class="card" aria-labelledby="total-title" hidden>
+      <h2 id="total-title">Estimated pay before tax</h2>
+      <p id="total-pay"></p>
+      <p id="total-hours"></p>
+      <p class="hint">Evening rates, allowances and public holidays are not included yet.</p>
+    </section>
+
     <section aria-labelledby="shifts-title">
       <div class="section-head">
         <h2 id="shifts-title">Shifts</h2>
@@ -38,10 +45,20 @@
       <label>Name
         <input name="name" type="text" maxlength="60" autocomplete="off">
       </label>
-      <label>Hourly rate
-        <input name="rate" type="number" min="0" step="any" inputmode="decimal">
-      </label>
-      <p id="rate-hint" class="hint">If you change the rate, shifts dated today or later use the new rate. Past shifts keep the old rate.</p>
+      <fieldset>
+        <legend>Hourly rate before tax</legend>
+        <p class="hint">Before tax means the full rate, before any tax is taken out.</p>
+        <label class="wide">Weekday (Monday to Friday)
+          <input name="weekdayRate" type="number" min="0" step="any" inputmode="decimal">
+        </label>
+        <label>Saturday
+          <input name="saturdayRate" type="number" min="0" step="any" inputmode="decimal" placeholder="Optional">
+        </label>
+        <label>Sunday
+          <input name="sundayRate" type="number" min="0" step="any" inputmode="decimal" placeholder="Optional">
+        </label>
+        <p class="hint">Leave Saturday or Sunday empty to use the weekday rate. Evening rates, allowances and public holidays are not included yet.</p>
+      </fieldset>
       <ul class="error" role="alert" hidden></ul>
       <div class="buttons">
         <button type="button" data-close>Cancel</button>
@@ -60,15 +77,11 @@
         <input name="date" type="date">
       </label>
       <fieldset>
-        <legend>Rostered</legend>
+        <legend>Rostered time</legend>
         <label>Start <input name="rosteredStart" type="time"></label>
         <label>End <input name="rosteredEnd" type="time"></label>
       </fieldset>
-      <fieldset>
-        <legend>Actual (optional)</legend>
-        <label>Start <input name="actualStart" type="time"></label>
-        <label>End <input name="actualEnd" type="time"></label>
-      </fieldset>
+      <p class="hint">Finished at a different time? Edit the shift.</p>
       <p class="hint">If the end time is earlier than the start time, the shift ends the next day.</p>
       <label>Unpaid break (minutes)
         <input name="breakMinutes" type="number" min="0" step="1" inputmode="numeric" placeholder="0">
@@ -84,6 +97,11 @@
   <dialog id="ask-dialog" aria-labelledby="ask-title" aria-describedby="ask-text">
     <h2 id="ask-title"></h2>
     <p id="ask-text"></p>
+    <fieldset id="rate-choice" hidden>
+      <legend>Use the new rate for</legend>
+      <label class="choice"><input type="radio" name="rateChoice" id="rate-later" checked> Today and later only</label>
+      <label class="choice"><input type="radio" name="rateChoice" id="rate-all"> All shifts, I typed it wrong</label>
+    </fieldset>
     <div class="buttons">
       <button type="button" id="ask-no"></button>
       <button type="button" id="ask-yes" class="primary"></button>

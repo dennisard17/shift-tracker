@@ -2,29 +2,38 @@
 // User input is always shown with textContent, never as HTML.
 
 const STORAGE_KEY = "shift-tracker";
+const BACKUP_KEY = "shift-tracker-backup-v1"; // old data, never changed again
 const byId = (id) => document.getElementById(id);
 
 // ---------- Saved data ----------
 
-let data = { workplaces: [], shifts: [] };
+const emptyData = () => ({ version: DATA_VERSION, workplaces: [], shifts: [] });
+let data = emptyData();
 let canSave = true;
 
 function loadData() {
+  let text;
+  let saved;
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (saved === null) {
-      data = { workplaces: [], shifts: [] };
-    } else if (Array.isArray(saved.workplaces) && Array.isArray(saved.shifts)) {
-      data = saved;
-    } else {
-      throw new Error("Unexpected data");
-    }
-    canSave = true;
-    byId("storage-error").hidden = true;
+    text = localStorage.getItem(STORAGE_KEY);
+    saved = text === null ? emptyData() : JSON.parse(text);
+    if (!isReadable(saved)) throw new Error("Unexpected data");
   } catch {
     // Stop saving, so data we cannot read is never overwritten.
     canSave = false;
     showStorageError("Your saved data could not be read, so changes cannot be saved.");
+    return;
+  }
+
+  data = migrateData(saved);
+  if (saved.version === DATA_VERSION) return;
+  try {
+    // Backup first. If it fails, the old data stays as it is.
+    if (localStorage.getItem(BACKUP_KEY) === null) localStorage.setItem(BACKUP_KEY, text);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch {
+    canSave = false;
+    showStorageError("Your data could not be updated, so changes cannot be saved. Nothing was lost.");
   }
 }
 
@@ -83,8 +92,8 @@ function actions(label, onEdit, onDelete) {
   return box;
 }
 
-const formatRate = (rate) =>
-  rate.toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+const DAY_NAMES = { weekday: "Weekday", saturday: "Saturday", sunday: "Sunday" };
+const formatRate = (rate) => formatMoney(rate, 4);
 
 function formatDate(date) {
   return new Date(`${date}T12:00`).toLocaleDateString("en-GB", {
@@ -97,8 +106,18 @@ function formatTimes(start, end) {
 }
 
 function render() {
+  renderTotal();
   renderShifts();
   renderWorkplaces();
+}
+
+function renderTotal() {
+  const total = addUp(data.shifts);
+  byId("total").hidden = data.shifts.length === 0;
+  byId("total-pay").textContent = formatMoney(total.cents / 100);
+  byId("total-hours").textContent =
+    `All shifts: ${formatHours(total.minutes)}` +
+    (total.includesPlanned ? ", includes planned shifts" : "");
 }
 
 function renderShifts() {
@@ -128,14 +147,12 @@ function shiftCard(shift) {
   const card = element("article", "", "card");
   const head = element("div", "", "card-head");
   head.append(element("strong", name), element("strong", formatHours(countedMinutes(shift)), "hours"));
-  card.append(head, element("p", `Rostered: ${formatTimes(shift.rosteredStart, shift.rosteredEnd)}`));
-  if (shift.actualStart) {
-    card.append(element("p", `Actual: ${formatTimes(shift.actualStart, shift.actualEnd)}`));
-  }
   card.append(
+    head,
+    element("p", `Time: ${formatTimes(shift.rosteredStart, shift.rosteredEnd)}`),
     element("p", `Unpaid break: ${shift.breakMinutes} min`),
-    element("p", `Rate: ${formatRate(shift.rate)} per hour`),
-    element("p", `Hours use ${timesToCount(shift).type} times.`, "hint"),
+    element("p", `${DAY_NAMES[dayType(shift.date)]} rate: ${formatRate(shift.rate)} per hour`),
+    element("p", `Estimated pay before tax: ${formatMoney(payCents(shift) / 100)}`),
     actions(`shift at ${name} on ${formatDate(shift.date)}`,
       () => openShiftForm(shift.id), () => deleteShift(shift.id))
   );
@@ -152,9 +169,12 @@ function renderWorkplaces() {
   const sorted = [...data.workplaces].sort((a, b) => a.name.localeCompare(b.name));
   for (const workplace of sorted) {
     const card = element("article", "", "card");
+    card.append(element("strong", workplace.name));
+    for (const type of DAY_TYPES) {
+      const note = workplace[`${type}Rate`] === null ? " (same as weekday)" : "";
+      card.append(element("p", `${DAY_NAMES[type]}: ${formatRate(rateFor(workplace, type))} per hour${note}`));
+    }
     card.append(
-      element("strong", workplace.name),
-      element("p", `Current rate: ${formatRate(workplace.rate)} per hour`),
       actions(workplace.name,
         () => openWorkplaceForm(workplace.id), () => deleteWorkplace(workplace.id))
     );
@@ -166,13 +186,16 @@ function renderWorkplaces() {
 
 // Shows a question and waits for the answer: true for yes, false for no.
 // Without a "no" text it is a simple message with one button.
-function ask({ title, text, yes, no }) {
+// With showRateChoice it also shows which shifts should get a new rate.
+function ask({ title, text, yes, no, showRateChoice = false }) {
   const dialog = byId("ask-dialog");
   byId("ask-title").textContent = title;
   byId("ask-text").textContent = text;
   byId("ask-yes").textContent = yes;
   byId("ask-no").textContent = no ?? "";
   byId("ask-no").hidden = !no;
+  byId("rate-choice").hidden = !showRateChoice;
+  byId("rate-later").checked = true;
   dialog.showModal();
   return new Promise((resolve) => {
     // Answer right away on the click. The dialog's own "close" event can come
@@ -232,10 +255,10 @@ function openWorkplaceForm(id = null) {
   form.reset();
   showErrors(form, []);
   byId("workplace-dialog-title").textContent = workplace ? "Edit workplace" : "Add workplace";
-  byId("rate-hint").hidden = !workplace;
   if (workplace) {
     form.elements.name.value = workplace.name;
-    form.elements.rate.value = workplace.rate;
+    // An empty rate is null, and null shows as an empty field.
+    for (const type of DAY_TYPES) form.elements[`${type}Rate`].value = workplace[`${type}Rate`];
   }
   byId("workplace-dialog").showModal();
 }
@@ -245,32 +268,40 @@ byId("add-workplace").addEventListener("click", () => openWorkplaceForm());
 byId("workplace-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.target;
-  const input = {
-    name: readField(form.elements.name),
-    rate: readField(form.elements.rate),
-  };
+  const input = { name: readField(form.elements.name) };
+  for (const type of DAY_TYPES) input[`${type}Rate`] = readField(form.elements[`${type}Rate`]);
   const errors = checkWorkplace(input, data.workplaces, editingId);
   showErrors(form, errors);
   if (errors.length > 0) return;
 
   const old = findWorkplace(editingId);
-  const workplace = { id: editingId ?? newId(), name: input.name, rate: Number(input.rate) };
-  const rateChanged = old && old.rate !== workplace.rate;
-  if (rateChanged) {
+  const workplace = { id: editingId ?? newId(), name: input.name };
+  for (const type of DAY_TYPES) {
+    const rate = input[`${type}Rate`];
+    workplace[`${type}Rate`] = rate ? Number(rate) : null;
+  }
+
+  let shifts = data.shifts;
+  const changes = old ? findRateChanges(old, workplace) : [];
+  if (changes.length > 0) {
+    const lines = changes.map(({ type, from, to }) =>
+      `${DAY_NAMES[type]}: ${formatRate(from)} to ${formatRate(to)}`
+    );
     const confirmed = await ask({
-      title: "Change the hourly rate?",
-      text: `From ${formatRate(old.rate)} to ${formatRate(workplace.rate)}. ` +
-        "Shifts dated today or later will use the new rate. Past shifts keep the old rate.",
+      title: "Which shifts get the new rate?",
+      text: lines.join("\n"),
       yes: "Change rate",
       no: "Go back",
+      showRateChoice: true,
     });
     if (!confirmed) return;
+    const includePast = byId("rate-all").checked;
+    shifts = applyRateChanges(shifts, workplace.id, changes, includePast, todayText());
   }
   saveFromForm(form, {
+    ...data,
     workplaces: addOrReplace(data.workplaces, workplace),
-    shifts: rateChanged
-      ? applyNewRate(data.shifts, workplace.id, workplace.rate, todayText())
-      : data.shifts,
+    shifts,
   });
 });
 
@@ -299,10 +330,7 @@ async function deleteWorkplace(id) {
 
 // ---------- Shifts ----------
 
-const SHIFT_FIELDS = [
-  "workplaceId", "date", "rosteredStart", "rosteredEnd",
-  "actualStart", "actualEnd", "breakMinutes",
-];
+const SHIFT_FIELDS = ["workplaceId", "date", "rosteredStart", "rosteredEnd", "breakMinutes"];
 
 function openShiftForm(id = null) {
   if (data.workplaces.length === 0) {
@@ -336,20 +364,22 @@ byId("shift-form").addEventListener("submit", async (event) => {
   showErrors(form, errors);
   if (errors.length > 0) return;
 
-  const shift = { ...input, id: editingId ?? newId(), breakMinutes: Number(input.breakMinutes) };
-  const long = findLongShift(shift);
-  if (long) {
+  const old = findShift(editingId);
+  // Start from the old shift, so saved data we do not show (old actual times) is kept.
+  const shift = {
+    ...old, ...input, id: editingId ?? newId(), breakMinutes: Number(input.breakMinutes),
+  };
+  if (isLongShift(shift)) {
+    const length = shiftLength(shift.rosteredStart, shift.rosteredEnd);
     const confirmed = await ask({
-      title: `This shift is ${formatHours(long.minutes)}. Is that right?`,
-      text: `${formatTimes(long.start, long.end)}, before any break.`,
+      title: `This shift is ${formatHours(length)}. Is that right?`,
+      text: `${formatTimes(shift.rosteredStart, shift.rosteredEnd)}, before any break.`,
       yes: "Yes, save",
       no: "Go back",
     });
     if (!confirmed) return;
   }
-  shift.rate = rateForShift(
-    shift, findShift(editingId), findWorkplace(shift.workplaceId), todayText()
-  );
+  shift.rate = rateForShift(shift, old, findWorkplace(shift.workplaceId), todayText());
   saveFromForm(form, { ...data, shifts: addOrReplace(data.shifts, shift) });
 });
 
@@ -374,6 +404,11 @@ async function deleteShift(id) {
 // Reloading also closes open forms, so an old form cannot undo the change.
 window.addEventListener("storage", (event) => {
   if (event.key === STORAGE_KEY || event.key === null) location.reload();
+});
+
+// A planned shift may have finished while the page was in the background.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) render();
 });
 
 loadData();

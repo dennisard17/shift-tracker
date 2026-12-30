@@ -1,8 +1,10 @@
-// Rules for hours, rates and input checks.
+// Rules for hours, rates, pay, saved data and input checks.
 // Nothing here touches the page, so tests.html can test it on its own.
 
 const MINUTES_PER_DAY = 24 * 60;
 const LONG_SHIFT_MINUTES = 12 * 60;
+
+// ---------- Hours ----------
 
 // "17:30" -> 1050
 function toMinutes(time) {
@@ -25,18 +27,14 @@ function shiftLength(start, end) {
   return length < 0 ? length + MINUTES_PER_DAY : length;
 }
 
-// Actual times if filled in, otherwise rostered times.
-function timesToCount(shift) {
-  if (shift.actualStart && shift.actualEnd) {
-    return { start: shift.actualStart, end: shift.actualEnd, type: "actual" };
-  }
-  return { start: shift.rosteredStart, end: shift.rosteredEnd, type: "rostered" };
+// Minutes that count for the shift, without the unpaid break.
+// Old shifts may also have actual times saved. They are not counted.
+function countedMinutes(shift) {
+  return shiftLength(shift.rosteredStart, shift.rosteredEnd) - shift.breakMinutes;
 }
 
-// Minutes that count for the shift, without the unpaid break.
-function countedMinutes(shift) {
-  const { start, end } = timesToCount(shift);
-  return shiftLength(start, end) - shift.breakMinutes;
+function isLongShift(shift) {
+  return shiftLength(shift.rosteredStart, shift.rosteredEnd) > LONG_SHIFT_MINUTES;
 }
 
 function formatHours(minutes) {
@@ -44,17 +42,7 @@ function formatHours(minutes) {
   return `${hours} ${hours === 1 ? "hour" : "hours"}`;
 }
 
-// Returns the longest time range over 12 hours, or null if there is none.
-function findLongShift(shift) {
-  const ranges = [{ start: shift.rosteredStart, end: shift.rosteredEnd }];
-  if (shift.actualStart) {
-    ranges.push({ start: shift.actualStart, end: shift.actualEnd });
-  }
-  const longest = ranges
-    .map((range) => ({ ...range, minutes: shiftLength(range.start, range.end) }))
-    .sort((a, b) => b.minutes - a.minutes)[0];
-  return longest.minutes > LONG_SHIFT_MINUTES ? longest : null;
-}
+// ---------- Dates ----------
 
 // Today in the user's own time zone, as "YYYY-MM-DD".
 // Dates in this format sort and compare correctly as plain text.
@@ -64,43 +52,140 @@ function todayText(now = new Date()) {
   return `${now.getFullYear()}-${month}-${day}`;
 }
 
-// The rate to save on a shift. A past shift keeps the rate it already has,
-// unless it is moved to another workplace.
-function rateForShift(newShift, oldShift, workplace, today) {
-  const keepOldRate =
-    oldShift && oldShift.workplaceId === newShift.workplaceId && newShift.date < today;
-  return keepOldRate ? oldShift.rate : workplace.rate;
+// A shift is planned until its end time has passed.
+function isPlanned(shift, now = new Date()) {
+  const end = new Date(`${shift.date}T${shift.rosteredEnd}`);
+  if (endsNextDay(shift.rosteredStart, shift.rosteredEnd)) end.setDate(end.getDate() + 1);
+  return end > now;
 }
 
-// Shifts dated today or later get the new rate. Past shifts stay the same.
-function applyNewRate(shifts, workplaceId, newRate, today) {
-  return shifts.map((shift) =>
-    shift.workplaceId === workplaceId && shift.date >= today
-      ? { ...shift, rate: newRate }
-      : shift
+// ---------- Rates and pay ----------
+
+const DAY_TYPES = ["weekday", "saturday", "sunday"];
+
+// The day the shift starts decides the rate.
+function dayType(date) {
+  const day = new Date(`${date}T12:00`).getDay();
+  if (day === 6) return "saturday";
+  if (day === 0) return "sunday";
+  return "weekday";
+}
+
+// An empty (null) Saturday or Sunday rate follows the weekday rate.
+function rateFor(workplace, type) {
+  return workplace[`${type}Rate`] ?? workplace.weekdayRate;
+}
+
+// The rate to save on a shift. A past shift keeps the rate it already has,
+// unless its workplace or its day type changes.
+function rateForShift(newShift, oldShift, workplace, today) {
+  const type = dayType(newShift.date);
+  const keepOldRate =
+    oldShift &&
+    newShift.date < today &&
+    oldShift.workplaceId === newShift.workplaceId &&
+    dayType(oldShift.date) === type;
+  return keepOldRate ? oldShift.rate : rateFor(workplace, type);
+}
+
+// Lists the day types that get a different rate, for example
+// [{ type: "weekday", from: 30, to: 32 }].
+function findRateChanges(oldWorkplace, newWorkplace) {
+  return DAY_TYPES
+    .map((type) => ({ type, from: rateFor(oldWorkplace, type), to: rateFor(newWorkplace, type) }))
+    .filter((change) => change.from !== change.to);
+}
+
+// Puts the new rates on this workplace's shifts. Only day types that changed
+// are touched. Past shifts change only if includePast is true.
+function applyRateChanges(shifts, workplaceId, changes, includePast, today) {
+  return shifts.map((shift) => {
+    if (shift.workplaceId !== workplaceId) return shift;
+    if (shift.date < today && !includePast) return shift;
+    const change = changes.find(({ type }) => type === dayType(shift.date));
+    return change ? { ...shift, rate: change.to } : shift;
+  });
+}
+
+// Estimated pay before tax, in whole cents. Counting in whole numbers avoids
+// small decimal errors such as 0.1 + 0.2 = 0.30000000000000004.
+function payCents(shift) {
+  const rateUnits = Math.round(shift.rate * 10000); // rates have up to 4 decimals
+  return Math.round((countedMinutes(shift) * rateUnits) / 6000);
+}
+
+function addUp(shifts, now = new Date()) {
+  return {
+    minutes: shifts.reduce((sum, shift) => sum + countedMinutes(shift), 0),
+    cents: shifts.reduce((sum, shift) => sum + payCents(shift), 0),
+    includesPlanned: shifts.some((shift) => isPlanned(shift, now)),
+  };
+}
+
+function formatMoney(amount, maxDecimals = 2) {
+  return "$" + amount.toLocaleString("en", {
+    minimumFractionDigits: 2, maximumFractionDigits: maxDecimals,
+  });
+}
+
+// ---------- Saved data ----------
+
+const DATA_VERSION = 2;
+
+// Version 1 had no version number and one rate per workplace.
+// Version 2 has weekday, Saturday and Sunday rates.
+// Returns the same data if it is already version 2.
+function migrateData(saved) {
+  if (saved.version === DATA_VERSION) return saved;
+  return {
+    version: DATA_VERSION,
+    workplaces: saved.workplaces.map((workplace) => {
+      if ("weekdayRate" in workplace) return workplace;
+      const { rate, ...rest } = workplace;
+      return { ...rest, weekdayRate: rate, saturdayRate: null, sundayRate: null };
+    }),
+    shifts: saved.shifts,
+  };
+}
+
+// True if this app knows how to read the data.
+function isReadable(saved) {
+  return (
+    Array.isArray(saved?.workplaces) &&
+    Array.isArray(saved.shifts) &&
+    (saved.version === undefined || saved.version === DATA_VERSION)
   );
 }
+
+// ---------- Input checks ----------
 
 // Both check functions return a list of { field, message }.
 // An empty list means the input is fine.
 
 function checkWorkplace(input, workplaces, editingId) {
   const errors = [];
+  const add = (field, message) => errors.push({ field, message });
   const sameName = (workplace) =>
     workplace.id !== editingId && workplace.name.toLowerCase() === input.name.toLowerCase();
 
   if (!input.name) {
-    errors.push({ field: "name", message: "Enter a workplace name." });
+    add("name", "Enter a workplace name.");
   } else if (workplaces.some(sameName)) {
-    errors.push({ field: "name", message: "You already have a workplace with this name." });
+    add("name", "You already have a workplace with this name.");
   }
 
-  const rate = Number(input.rate);
-  if (!input.rate) {
-    errors.push({ field: "rate", message: "Enter an hourly rate." });
-  } else if (!Number.isFinite(rate) || rate <= 0) {
-    errors.push({ field: "rate", message: "The hourly rate must be a number above 0." });
-  }
+  const checkRate = (field, label) => {
+    const rate = Number(input[field]);
+    if (!Number.isFinite(rate) || rate <= 0) {
+      add(field, `The ${label} rate must be a number above 0.`);
+    } else if (Number(rate.toFixed(4)) !== rate) {
+      add(field, `The ${label} rate can have up to 4 decimals.`);
+    }
+  };
+  if (input.weekdayRate) checkRate("weekdayRate", "weekday");
+  else add("weekdayRate", "Enter a weekday rate.");
+  if (input.saturdayRate) checkRate("saturdayRate", "Saturday");
+  if (input.sundayRate) checkRate("sundayRate", "Sunday");
   return errors;
 }
 
@@ -126,33 +211,18 @@ function checkShift(input, workplaces) {
     add("breakMinutes", "The break must be a whole number of minutes, 0 or more.");
   }
 
-  const checkTimes = (label, startField, endField) => {
-    const start = input[startField];
-    const end = input[endField];
-    if (!isTime(start)) add(startField, `Enter a full ${label} start time.`);
-    if (!isTime(end)) add(endField, `Enter a full ${label} end time.`);
-    if (!isTime(start) || !isTime(end)) return;
-
+  const { rosteredStart: start, rosteredEnd: end } = input;
+  if (!isTime(start)) add("rosteredStart", "Enter a full start time.");
+  if (!isTime(end)) add("rosteredEnd", "Enter a full end time.");
+  if (isTime(start) && isTime(end)) {
     if (start === end) {
-      add(endField, `The ${label} start and end times cannot be the same.`);
+      add("rosteredEnd", "The start and end times cannot be the same.");
     } else if (breakIsValid && breakMinutes >= shiftLength(start, end)) {
       add(
         "breakMinutes",
-        `The break (${breakMinutes} min) must be shorter than the ${label} shift ` +
+        `The break (${breakMinutes} min) must be shorter than the shift ` +
           `(${shiftLength(start, end)} min).`
       );
-    }
-  };
-
-  checkTimes("rostered", "rosteredStart", "rosteredEnd");
-  if (input.actualStart || input.actualEnd) {
-    if (!input.actualStart || !input.actualEnd) {
-      add(
-        input.actualStart ? "actualEnd" : "actualStart",
-        "Fill in both actual times, or leave both empty."
-      );
-    } else {
-      checkTimes("actual", "actualStart", "actualEnd");
     }
   }
   return errors;
