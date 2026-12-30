@@ -21,6 +21,14 @@ function homeShifts(shifts, now = new Date()) {
   return { next, later: rest.filter((shift) => mondayOf(shift.date) <= monday) };
 }
 
+// Counts shifts per week, the first week first: [{ monday, count }]
+function countByWeek(shifts) {
+  const mondays = shifts.map(({ date }) => mondayOf(date)).sort();
+  return [...new Set(mondays)].map((monday) => (
+    { monday, count: mondays.filter((other) => other === monday).length }
+  ));
+}
+
 // "today", "tomorrow" or "Wed 20 Jan"
 function relativeDay(date, today) {
   if (date === today) return "today";

@@ -444,6 +444,28 @@ function tidyFound(found) {
   return result;
 }
 
+// The question for the shifts without am/pm. If they start at different times,
+// one answer may not fit all of them.
+function askHalfText(items) {
+  const starts = [...new Set(items.map(({ noAmPm }) => noAmPm.startText))];
+  return starts.length === 1
+    ? `Does ${starts[0]} mean AM or PM?`
+    : "Do these shifts start in the AM or PM?";
+}
+
+// Why a shift without am/pm is AM or PM. "" if the user chose it.
+function halfReason({ noAmPm, guess, shift }, workplaces) {
+  if (noAmPm && !guess) return "No am or pm in the message. Choose AM or PM.";
+  if (guess?.from === "hour" || guess?.from === "shifts") {
+    return `${guess.half.toUpperCase()}, like your other shifts here`;
+  }
+  if (guess?.from === "usual") {
+    const { usualTime } = workplaces.find(({ id }) => id === shift.workplaceId);
+    return `No am or pm in the message. Read as ${usualTime}.`;
+  }
+  return "";
+}
+
 // ---------- Step 4: check a found shift for the review ----------
 
 // The break from the hours in the message, or null if the message does not
@@ -465,7 +487,8 @@ function checkFound(item, items, savedShifts, workplaces) {
     (saved) => saved.workplaceId === shift.workplaceId && saved.date === shift.date
   );
   const isSaved = sameDay.some((saved) => sameTimes(saved, shift));
-  const notes = [...item.notes];
+  const reason = halfReason(item, workplaces);
+  const notes = [...item.notes, ...(reason ? [reason] : [])];
   const warnings = [...item.warnings];
   let accepted = 0; // warnings to show without removing the tick
   const hasTimes = shift.rosteredStart && shift.rosteredEnd;
@@ -480,15 +503,8 @@ function checkFound(item, items, savedShifts, workplaces) {
       warnings.push(`${date} is a ${weekdayName(real)}, but the message says ${weekdayName(item.weekday)}.`);
     }
   }
-  if (item.noAmPm && !item.guess) notes.push("No am or pm in the message. Choose AM or PM.");
   if (item.guess) {
     const { half, from } = item.guess;
-    if (from === "hour" || from === "shifts") {
-      notes.push(`${half.toUpperCase()}, like your other shifts here`);
-    } else if (from === "usual") {
-      const { usualTime } = workplaces.find(({ id }) => id === shift.workplaceId);
-      notes.push(`No am or pm in the message. Read as ${usualTime}.`);
-    }
     const { rosteredStart: start, rosteredEnd: end } = shift;
     const endsAfterMidnight = endsNextDay(start, end) && end !== "00:00";
     const isSure = from === "hour" || from === "user";
@@ -523,7 +539,7 @@ function checkFound(item, items, savedShifts, workplaces) {
   const needsChoice = !isSaved && sameDay.length > 0 && !replaced && item.action !== "add";
   const canTick = errors.length === 0 && !isSaved && !needsChoice;
   return {
-    errors, notes, warnings, isSaved, replaced, canTick,
+    errors, notes, reason, warnings, isSaved, replaced, canTick,
     sameDay: isSaved ? [] : sameDay,
     isClean: canTick && warnings.length === accepted, // ticked without asking
   };

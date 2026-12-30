@@ -24,9 +24,9 @@
         <h2 id="week-title">This week</h2>
         <span id="week-dates" class="muted"></span>
       </div>
-      <ol id="week-days"></ol>
-      <ul id="week-places"></ul>
-      <div class="totals-row">
+      <ol id="week-days" class="week-days"></ol>
+      <ul id="week-places" class="week-places"></ul>
+      <div id="week-totals" class="totals-row">
         <p><span id="week-pay" class="big-number"></span> <span class="hint">Estimated pay before tax</span></p>
         <p><span id="week-hours" class="big-number"></span> <span id="week-hours-note" class="hint"></span></p>
       </div>
@@ -72,6 +72,7 @@
         <button type="button" class="back" data-back>Back</button>
         <h1 id="workplace-title" class="small-title" tabindex="-1"></h1>
       </header>
+      <p id="workplace-first" hidden>Every shift needs a workplace. Add yours first, then add your shifts.</p>
       <label>Workplace name
         <input name="name" type="text" maxlength="60" autocomplete="off">
       </label>
@@ -109,74 +110,108 @@
     <form id="shift-form" novalidate>
       <header class="screen-head"><button type="button" class="back" data-back>Back</button></header>
       <h1 id="shift-title" class="title" tabindex="-1"></h1>
-      <label>Workplace
-        <select name="workplaceId"></select>
-      </label>
-      <label>Date the shift starts
-        <input name="date" type="date">
-      </label>
       <fieldset>
-        <legend>Rostered time</legend>
-        <div class="time" role="group" aria-label="Start time">
-          <span>Start</span>
-          <label>Hour <select name="rosteredStartHour"></select></label>
-          <label>Minute <select name="rosteredStartMinute"></select></label>
-        </div>
-        <div class="time" role="group" aria-label="End time">
-          <span>End</span>
-          <label>Hour <select name="rosteredEndHour"></select></label>
-          <label>Minute <select name="rosteredEndMinute"></select></label>
-        </div>
+        <legend>Where?</legend>
+        <div class="places chips"></div>
       </fieldset>
-      <p class="hint">Finished at a different time? Edit the shift.</p>
-      <p class="hint">If the end time is earlier than the start time, the shift ends the next day.</p>
-      <label>Unpaid break (minutes)
-        <input name="breakMinutes" type="number" min="0" step="1" inputmode="numeric" placeholder="0">
-      </label>
+      <div role="group" aria-labelledby="day-title">
+        <div class="row">
+          <span id="day-title" class="group-title">Which day?</span>
+          <button type="button" id="other-date" class="text-button" aria-expanded="false" aria-controls="other-date-field">Other date</button>
+        </div>
+        <div id="shift-days" data-for="date"></div>
+        <label id="other-date-field" hidden>Date the shift starts
+          <input name="date" type="date">
+        </label>
+      </div>
+      <div id="shift-times" class="two"></div>
+      <fieldset>
+        <legend>Unpaid break, in minutes</legend>
+        <div id="shift-breaks" data-for="breakMinutes"></div>
+        <label id="other-break-field" class="side" hidden>Minutes
+          <input name="breakMinutes" type="number" min="0" step="1" inputmode="numeric" placeholder="0">
+        </label>
+      </fieldset>
+      <div class="pay-row">
+        <p><span id="shift-hours"></span> <span class="hint">Estimated pay before tax</span></p>
+        <span id="shift-pay" class="pay"></span>
+      </div>
       <ul class="error" role="alert" hidden></ul>
-      <button type="submit" class="primary big">Save</button>
+      <button type="submit" class="primary big">Save shift</button>
       <button type="button" id="delete-shift" class="danger">Delete shift</button>
     </form>
   </main>
 
   <main id="paste-screen" class="screen" hidden>
     <form id="paste-form" novalidate>
-      <header class="screen-head"><button type="button" class="back" data-back>Back</button></header>
-      <h1 class="title" tabindex="-1">Paste roster</h1>
-      <label>Workplace
-        <select name="workplaceId"></select>
-      </label>
-      <label>Roster message
-        <textarea name="message" rows="9" autocomplete="off"></textarea>
+      <header class="screen-head">
+        <button type="button" class="back" data-back>Back</button>
+        <span class="muted">Step 1 of 2</span>
+      </header>
+      <h1 class="title" tabindex="-1">Where is this roster from?</h1>
+      <fieldset>
+        <legend class="only-read">Workplace</legend>
+        <div class="places"></div>
+      </fieldset>
+      <label class="message">Paste the message
+        <textarea name="message" rows="7" autocomplete="off"></textarea>
       </label>
       <p class="hint">You check every shift before it is saved. The message itself is not saved.</p>
       <ul class="error" role="alert" hidden></ul>
-      <button type="submit" class="primary big">Find shifts</button>
+      <button type="submit" class="primary big">Find my shifts</button>
+      <button type="button" id="type-shift" class="quiet">No message? Type a shift</button>
     </form>
   </main>
 
   <main id="review-screen" class="screen" hidden>
     <form id="review-form" novalidate>
-      <header class="screen-head"><button type="button" class="back" data-back>Back</button></header>
-      <h1 id="review-title" class="title" tabindex="-1"></h1>
-      <p id="review-empty">No shifts to add were found in this message. You can add the shift yourself.</p>
+      <header class="screen-head">
+        <button type="button" class="back" data-back>Back</button>
+        <span class="muted">Step 2 of 2</span>
+      </header>
+      <div>
+        <h1 id="review-title" class="title" tabindex="-1"></h1>
+        <p id="review-place"></p>
+      </div>
+      <p id="review-empty">No shifts to add were found in this message. You can type the shift yourself.</p>
       <div id="review-half"></div>
       <div id="review-list"></div>
       <div class="bottom-bar">
-        <p id="review-total" role="status"></p>
+        <p id="review-unclear" role="status"></p>
+        <div id="review-pay-row" class="pay-row">
+          <p><span id="review-hours"></span> <span class="hint">Estimated pay before tax</span></p>
+          <span id="review-pay" class="pay"></span>
+        </div>
         <ul class="error" role="alert" hidden></ul>
-        <button type="button" id="review-add">Add shift</button>
+        <button type="button" id="review-add" class="big">Type a shift</button>
         <button type="submit" id="review-save" class="primary big"></button>
       </div>
     </form>
   </main>
 
-  <dialog id="add-sheet" class="sheet" aria-labelledby="add-title">
-    <h2 id="add-title" tabindex="-1">Add shifts</h2>
-    <button type="button" id="paste-roster" class="primary big">Paste roster</button>
-    <button type="button" id="add-shift" class="big">Type a shift</button>
-    <button type="button" class="quiet" data-back>Cancel</button>
-  </dialog>
+  <main id="done-screen" class="screen" hidden>
+    <span id="done-tick"><svg aria-hidden="true" width="34" height="34" viewBox="0 0 34 34"><path d="M7 18l7 7L27 10"/></svg></span>
+    <div class="lines">
+      <h1 id="done-title" class="title" tabindex="-1"></h1>
+      <p id="done-also"></p>
+      <p id="done-week"></p>
+      <p id="done-planned" class="hint">Includes planned shifts</p>
+    </div>
+    <div>
+      <ol id="done-days" class="week-days"></ol>
+      <ul id="done-places" class="week-places"></ul>
+    </div>
+    <p id="done-other-weeks"></p>
+    <div id="done-unsaved" class="card">
+      <h2>Not saved</h2>
+      <ul id="done-unsaved-list" class="notes"></ul>
+      <p class="hint">To add them, paste the roster again.</p>
+    </div>
+    <div class="bottom-bar">
+      <button type="button" class="primary big" data-back>Done</button>
+      <button type="button" id="another-roster" class="quiet">Add another roster</button>
+    </div>
+  </main>
 
   <dialog id="ask-dialog" aria-labelledby="ask-title" aria-describedby="ask-text">
     <h2 id="ask-title"></h2>
@@ -197,6 +232,8 @@
   <script src="roster.js"></script>
   <script src="screens.js"></script>
   <script src="app.js"></script>
+  <script src="controls.js"></script>
+  <script src="shift-form.js"></script>
   <script src="home.js"></script>
   <script src="paste.js"></script>
   <script src="start.js"></script>

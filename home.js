@@ -25,10 +25,12 @@ function renderHome({ thisWeek }) {
   byId("next-shift").replaceChildren(next ? nextCard(next) : noNextCard());
 
   byId("week-dates").textContent = formatWeek(thisWeek.monday);
-  renderWeek(thisWeek);
+  renderWeek(byId("week-days"), byId("week-places"), thisWeek);
   const total = addUp(thisWeek.shifts);
   byId("week-pay").textContent = shortMoney(total.cents);
   byId("week-hours").textContent = shortHours(total.minutes);
+  const length = byId("week-pay").textContent.length + byId("week-hours").textContent.length;
+  byId("week-totals").classList.toggle("long", length > 12); // smaller, so both fit on one line
   byId("week-hours-note").textContent = total.includesPlanned ? "Includes planned shifts" : "Total hours";
 
   byId("later").hidden = data.shifts.length === 0;
@@ -63,12 +65,14 @@ function noNextCard() {
 }
 
 // The columns are a picture of the week. Screen readers get one sentence a day.
-function renderWeek({ monday, shifts }) {
+// The shifts in newIds get an outline.
+function renderWeek(list, places, { monday, shifts }, newIds = []) {
   const { from, to, days } = weekView(monday, shifts);
-  byId("week-days").replaceChildren(...days.map(({ date, blocks }) => {
+  list.replaceChildren(...days.map(({ date, blocks }) => {
     const day = element("li");
     const texts = blocks.map(({ shift }) =>
-      `${placeName(shift)} ${formatTimes(shift.rosteredStart, shift.rosteredEnd)}`);
+      `${placeName(shift)} ${formatTimes(shift.rosteredStart, shift.rosteredEnd)}` +
+      (newIds.includes(shift.id) ? ", just saved" : ""));
     day.append(element("span",
       `${formatDay(date, { weekday: "long", day: "numeric", month: "long" })}: ${texts.join(", ") || "Free"}`,
       "only-read"));
@@ -82,7 +86,7 @@ function renderWeek({ monday, shifts }) {
     const column = element("span", "", "day-column");
     column.style.height = `${(to - from) * HOUR_HEIGHT + 8}px`;
     if (blocks.length === 0) column.append(element("span", "Free", "free"));
-    column.append(...blocks.map((block) => weekBlock(block, from)));
+    column.append(...blocks.map((block) => weekBlock(block, from, newIds.includes(block.shift.id))));
     for (const node of [label, column]) node.setAttribute("aria-hidden", "true");
     day.append(label, column);
     return day;
@@ -90,13 +94,13 @@ function renderWeek({ monday, shifts }) {
 
   // The columns are too narrow for names, so the names are listed below.
   const ids = [...new Set(shifts.map((shift) => shift.workplaceId))];
-  byId("week-places").replaceChildren(...ids.map((id) => nameWithColour(findWorkplace(id), "li")));
+  places.replaceChildren(...ids.map((id) => nameWithColour(findWorkplace(id), "li")));
 }
 
-function weekBlock({ shift, start, end, lane, lanes }, from) {
+function weekBlock({ shift, start, end, lane, lanes }, from, isNew) {
   const height = Math.max((end - start) * HOUR_HEIGHT - 1, 5);
   const showsTime = lanes === 1 && height >= MIN_LABEL_HEIGHT;
-  const block = element("span", showsTime ? shift.rosteredStart : "", "week-block");
+  const block = element("span", showsTime ? shift.rosteredStart : "", isNew ? "week-block new" : "week-block");
   block.style.setProperty("--place", colourHex(findWorkplace(shift.workplaceId)));
   block.style.top = `${(start - from) * HOUR_HEIGHT + 4}px`;
   block.style.height = `${height}px`;
@@ -138,7 +142,8 @@ function tellSaved(text, shifts = []) {
 byId("open-workplaces").addEventListener("click", () => openScreen("workplaces-screen"));
 byId("open-shifts").addEventListener("click", () => openScreen("shifts-screen"));
 
-byId("add-shifts").addEventListener("click", async () => {
-  if (await hasWorkplace()) openScreen("add-sheet");
+// The first time, the user adds a workplace and goes straight on to pasting.
+byId("add-shifts").addEventListener("click", () => {
+  if (data.workplaces.length > 0) openPasteForm();
+  else openWorkplaceForm(null, (id) => openPasteForm(replaceScreen, id));
 });
-byId("add-shift").addEventListener("click", () => openShiftForm(null, replaceScreen));

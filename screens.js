@@ -14,12 +14,9 @@ const openScreens = [{ id: "home-screen" }];
 const screenRules = {};
 
 const topScreen = () => openScreens.at(-1).id;
-const isSheet = (id) => byId(id).tagName === "DIALOG"; // shown over another screen
 
 function showTopScreen() {
-  const visible = openScreens.findLast(({ id }) => !isSheet(id)).id;
-  for (const screen of document.querySelectorAll(".screen")) screen.hidden = screen.id !== visible;
-  if (isSheet(topScreen()) && !byId(topScreen()).open) byId(topScreen()).showModal();
+  for (const screen of document.querySelectorAll(".screen")) screen.hidden = screen.id !== topScreen();
 }
 
 const focusTitle = () => byId(topScreen()).querySelector("h1, h2").focus({ preventScroll: true });
@@ -30,7 +27,6 @@ function openScreen(id) {
   history.pushState({ depth: openScreens.length - 1 }, "");
   byId("saved-note").textContent = ""; // it was about the last visit
   showTopScreen();
-  if (isSheet(id)) return;
   window.scrollTo(0, 0);
   focusTitle();
 }
@@ -46,7 +42,6 @@ function replaceScreen(id) {
 }
 
 function closeScreen(id) {
-  if (isSheet(id)) byId(id).close();
   screenRules[id]?.onClose?.();
 }
 
@@ -76,6 +71,15 @@ function leaveTo(depth) {
 // After saving: back to the screen where the user opened the form.
 function leaveForms() {
   leaveTo(openScreens.findLastIndex(({ id }) => !screenRules[id]?.isForm));
+}
+
+// After saving: opens a screen in place of the forms, so back skips them all.
+function replaceForms(id) {
+  const first = openScreens.findLastIndex(({ id }) => !screenRules[id]?.isForm) + 1;
+  const steps = openScreens.length - 1 - first;
+  while (openScreens.length - 1 > first) closeScreen(openScreens.pop().id);
+  replaceScreen(id);
+  if (steps > 0) history.go(-steps); // the popstate event finds nothing left to do
 }
 
 const wouldLose = (depth) =>
@@ -114,17 +118,6 @@ history.replaceState({ depth: 0 }, "");
 
 for (const button of document.querySelectorAll("[data-back]")) {
   button.addEventListener("click", () => goBack());
-}
-
-// Esc, or the back button in browsers that close dialogs with it.
-for (const sheet of document.querySelectorAll("dialog.sheet")) {
-  sheet.addEventListener("cancel", (event) => {
-    event.preventDefault();
-    goBack();
-  });
-  sheet.addEventListener("close", () => {
-    if (topScreen() === sheet.id && !sheet.open) goBack();
-  });
 }
 
 // ---------- Questions ----------
