@@ -223,6 +223,7 @@ function foundRow(item) {
   });
   const onTime = (field) => (time) => {
     shift[field] = time;
+    item.guessed = null; // the user decided
     fillBreak();
     updateReview();
   };
@@ -255,7 +256,7 @@ function foundRow(item) {
         : `Unpaid break: ${shift.breakMinutes} min`,
     ];
     const lines = [
-      ...(result.isSaved ? ["Already added"] : []), ...breakText, ...item.notes,
+      ...(result.isSaved ? ["Already added"] : []), ...breakText, ...result.notes,
     ].map((text) => element("li", text));
     const problems = [...result.errors, ...result.warnings].map((text) => element("li", `Check: ${text}`, "error"));
     notes.replaceChildren(...lines, ...problems);

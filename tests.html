@@ -202,7 +202,7 @@
         const result = checkFound(item, mine, savedShifts, [cafe]);
         if (result.isClean) minutes += countedMinutes(item.shift);
         return `[${result.isClean ? "x" : " "}] ${when}` +
-          [...item.notes, ...result.warnings, ...(result.isSaved ? ["Already added"] : [])]
+          [...result.notes, ...result.warnings, ...(result.isSaved ? ["Already added"] : [])]
             .map((note) => ` | ${note}`).join("");
       });
       return [...lines, ...unread.map(({ text }) => `unread ${text}`), `${minutes / 60} hours`];
@@ -210,6 +210,9 @@
     const savedFrom = (message) => parseRoster(message, SUN10, "evening").found
       .map((item, i) => ({ ...item.shift, id: `s${i}`, workplaceId: "w1", breakMinutes: 0, rate: 30 }));
     const oneLine = (message) => message.replaceAll("\n", " ");
+
+    const EVENING = " | No am or pm in the message. Read as evening.";
+    const LATE = " | This is very late for a guess. Check if it is am or pm.";
 
     const M1 = "Roster for 15 Jan\nFriday 6:30-9:30";
     const M2 = `${M1}\nRoster for 22 Jan\nFriday 5:30-9:00\nHours possibly extended`;
@@ -226,13 +229,13 @@
     const R5 = ["[x] 2027-01-12 16:00-22:30", "[x] 2027-01-15 11:00-23:00", "18.5 hours"];
     const R6 = ["open 2027-01-13 17:00-22:00", "0 hours"];
     const R7 = ["removed 2027-01-12 16:00-22:30", "0 hours"];
-    const R15 = ["[x] 2027-01-15 18:00-22:30", "[x] 2027-01-16 18:00-21:30", "8 hours"];
+    const R15 = [`[x] 2027-01-15 18:00-22:30${EVENING}`, `[x] 2027-01-16 18:00-21:30${EVENING}`, "8 hours"];
 
-    check("Roster 1: evening times", review(M1), ["[x] 2027-01-15 18:30-21:30", "3 hours"]);
+    check("Roster 1: evening times", review(M1), [`[x] 2027-01-15 18:30-21:30${EVENING}`, "3 hours"]);
     check("Roster 2: two messages, one note", review(M2),
-      ["[x] 2027-01-15 18:30-21:30", "[x] 2027-01-22 17:30-21:00 | Hours possibly extended", "6.5 hours"]);
+      [`[x] 2027-01-15 18:30-21:30${EVENING}`, `[x] 2027-01-22 17:30-21:00 | Hours possibly extended${EVENING}`, "6.5 hours"]);
     check("Roster 3: weekday does not match", review("Roster for 16 Jan\nFriday 5:30-9:00"),
-      ["[ ] 2027-01-16 17:30-21:00 | 16 Jan 2027 is a Saturday, but the message says Friday.", "0 hours"]);
+      [`[ ] 2027-01-16 17:30-21:00${EVENING} | 16 Jan 2027 is a Saturday, but the message says Friday.`, "0 hours"]);
     check("Roster 4: week range is not a shift", review(M4), R4);
     check("Roster 5: am and pm", review(M5), R5);
     check("Roster 6: open shift", review(M6), R6);
@@ -248,7 +251,7 @@
     check("Roster 10: already added", review(M4, { savedShifts: savedFrom(M4) }),
       ["[ ] 2027-01-14 17:00-22:00 | Already added", "[ ] 2027-01-17 17:00-22:00 | Already added", "0 hours"]);
     check("Roster 11: a new message ends the open section", review(`${M6}\n${M1}`),
-      ["open 2027-01-13 17:00-22:00", "[x] 2027-01-15 18:30-21:30", "3 hours"]);
+      ["open 2027-01-13 17:00-22:00", `[x] 2027-01-15 18:30-21:30${EVENING}`, "3 hours"]);
     check("Roster 12: break from the hours", review("Fri 15 Jan 5pm - 10:30pm 5.0 hrs", { usualBreak: 45 }),
       ["[x] 2027-01-15 17:00-22:30", "5 hours"]);
     check("Roster 13: day/month", review("Fri 15/1 5pm-10pm"),
@@ -260,25 +263,45 @@
     check("Roster 15: weekdays in a range", review(M15), R15);
     check("Roster 16: range over two months",
       review("Roster for 30 Jan-1 Feb\nSaturday 6:00-9:30\nMonday 5:30-9:00"),
-      ["[x] 2027-01-30 18:00-21:30", "[x] 2027-02-01 17:30-21:00", "7 hours"]);
+      [`[x] 2027-01-30 18:00-21:30${EVENING}`, `[x] 2027-02-01 17:30-21:00${EVENING}`, "7 hours"]);
     check("Roster 17: weekday not in the range", review("Roster for 15-16 Jan\nSunday 6:00-9:00"),
-      ["[ ]  18:00-21:00 | Sunday is not in 15 Jan - 16 Jan. Choose the date.", "0 hours"]);
+      [`[ ]  18:00-21:00${EVENING} | Sunday is not in 15 Jan - 16 Jan. Choose the date.`, "0 hours"]);
     check("Roster 18: range on one line", review(oneLine(M15)), R15);
 
+    check("Roster 19: a late guess is not ticked", review("Sat 16/1 11-3"),
+      [`[ ] 2027-01-16 23:00-03:00 | Read as 16 January${EVENING}${LATE}`, "0 hours"]);
+    check("Roster 20: a normal guess is ticked", review("Fri 15 Jan 6:30-9:30"),
+      [`[x] 2027-01-15 18:30-21:30${EVENING}`, "3 hours"]);
+    check("Roster 21: am and pm are not a guess", review("Fri 15 Jan 6pm-12:30am"),
+      ["[x] 2027-01-15 18:00-00:30", "6.5 hours"]);
+    check("A guess that ends after midnight", review("Fri 15 Jan 6:00-12:30"),
+      [`[ ] 2027-01-15 18:00-00:30${EVENING}${LATE}`, "0 hours"]);
+    check("A guess that ends at midnight", review("Fri 15 Jan 6:00-12:00"),
+      [`[x] 2027-01-15 18:00-00:00${EVENING}`, "6 hours"]);
+    check("Late 24-hour times are not a guess", review("Fri 15 Jan 23:00-03:00"),
+      ["[x] 2027-01-15 23:00-03:00", "4 hours"]);
+    check("'As of' lines are ignored", [
+      "Roster as of 3:23 AM, 25 Dec", "Roster as of 25 Dec 2026, 3:23 AM",
+      "Roster as at 25/12/2026 15:23", "Roster as of Fri 25 Dec",
+    ].map((line) => review(`${line} Fri 15 Jan 5pm-10pm`)),
+      Array(4).fill(["[x] 2027-01-15 17:00-22:00", "5 hours"]));
+    check("A shift after 'as of' is still read", review("As of Fri 15 Jan 5pm-10pm"),
+      ["[x] 2027-01-15 17:00-22:00", "5 hours"]);
+
     check("Range over two years", review("Roster for 31 Dec-2 Jan\nSaturday 6:00-9:00"),
-      ["[x] 2027-01-02 18:00-21:00", "3 hours"]);
+      [`[x] 2027-01-02 18:00-21:00${EVENING}`, "3 hours"]);
     check("Range over two years, seen in July",
       readRange(findPieces("31 Dec-2 Jan")[0], "2027-07-05"), { start: "2027-12-31", end: "2028-01-02" });
     check("Range with one year at the end",
       readRange(findPieces("28 Dec - 3 Jan 2027")[0], "2027-07-05"), { start: "2026-12-28", end: "2027-01-03" });
     check("Weekday twice in a long range", review("Roster for 11-22 Jan\nFriday 6:00-9:00"),
-      ["[ ]  18:00-21:00 | Friday is in 11 Jan - 22 Jan more than once. Choose the date.", "0 hours"]);
+      [`[ ]  18:00-21:00${EVENING} | Friday is in 11 Jan - 22 Jan more than once. Choose the date.`, "0 hours"]);
     check("Range with day/month", review("Roster 15/1-16/1\nSat 6:00-9:00"),
-      ["[x] 2027-01-16 18:00-21:00", "3 hours"]);
+      [`[x] 2027-01-16 18:00-21:00${EVENING}`, "3 hours"]);
     check("Not a real date", review("Fri 31/2 5pm-10pm"), ["unread Fri 31/2", "unread 5pm-10pm", "0 hours"]);
     check("No usual time: the user chooses", review(M1, { usual: null }),
       ['[ ] 2027-01-15 - | The message says "6:30-9:30" without am or pm. Choose the times.', "0 hours"]);
-    check("Usual time is day", review("Fri 15 Jan 9-5", { usual: "day" }), ["[x] 2027-01-15 09:00-17:00", "8 hours"]);
+    check("Usual time is day", review("Fri 15 Jan 9-5", { usual: "day" }), ["[x] 2027-01-15 09:00-17:00 | No am or pm in the message. Read as day.", "8 hours"]);
     check("24-hour times", review("Fri 15 Jan 0600-1400, Sat 16 Jan 9:00-17:00"),
       ["[x] 2027-01-15 06:00-14:00", "[x] 2027-01-16 09:00-17:00", "16 hours"]);
     check("One am or pm is enough", review("Fri 15 Jan 11-3pm, Sat 16 Jan 6pm-1"),

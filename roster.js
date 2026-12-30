@@ -21,8 +21,21 @@ const time = (n) =>
 const time24 = (n) => `(?<h${n}>[01]\\d|2[0-3])(?<m${n}>[0-5]\\d)`;
 const CANCELLED = "(?:removed|cancell?ed|deleted|withdrawn)";
 
+// "Roster as of 3:23 AM, 25 Dec" says when the message was made. It is ignored.
+const ONE_TIME = "\\d{1,2}(?:[:.]\\d{2}){1,2}(?:\\s*[ap]\\.?m\\b\\.?)?|\\d{1,2}\\s*[ap]\\.?m\\b\\.?";
+const ONE_DATE = [
+  `${MAYBE_WEEKDAY}${DAY}\\s+${MONTH}${YEAR}`,
+  `${MAYBE_WEEKDAY}${MONTH}\\s+${DAY}\\b${YEAR}`,
+  `${MAYBE_WEEKDAY}\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?`,
+].join("|").replace(/\(\?<\w+>/g, "(?:"); // without names, because names must be unique
+const NOT_A_SHIFT = `(?!\\d|\\s*(?:-|to)\\s*\\d|[\\s,]*\\d{1,2}(?:[:.]\\d{2})?\\s*(?:[ap]\\.?m)?${TO}\\d)`;
+const AS_OF =
+  `\\bas\\s+(?:of|at)[\\s:]+(?:(?:${ONE_TIME})(?:[\\s,]+(?:on\\s+)?(?:${ONE_DATE}))?|` +
+  `(?:${ONE_DATE})(?:[\\s,]+(?:at\\s+)?(?:${ONE_TIME}))?)${NOT_A_SHIFT}`;
+
 // Earlier rows win, so "Removed shifts" is not also read as "removed".
 const PIECES = [
+  ["asOf", AS_OF],
   ["removed", `\\b${CANCELLED}(?:\\s+from)?(?:\\s+(?:your|the|all|this|these))?(?:\\s+following)?\\s+shifts?\\b`],
   ["removed", `\\bshifts?\\s+(?:(?:has|have)\\s+been\\s+|was\\s+|were\\s+|is\\s+|are\\s+)?${CANCELLED}\\b`],
   ["open", "\\b(?:open|available|unfilled|unassigned|vacant)\\s+shifts?\\b"],
@@ -163,8 +176,9 @@ const toTime = (minutes) => {
   return `${String(Math.floor(inDay / 60)).padStart(2, "0")}:${String(inDay % 60).padStart(2, "0")}`;
 };
 
-// Returns { start, end }, { unclear: true } if am/pm is missing and cannot be
-// known, or null if the times are not real.
+// Returns { start, end, guessed }, { unclear: true } if am/pm is missing and cannot be
+// known, or null if the times are not real. guessed is "day" or "evening" if
+// am/pm comes from the workplace's usual time.
 function readTimes(piece, usualTime) {
   const read = (n) => ({
     hour: Number(piece[`h${n}`]),
@@ -193,6 +207,7 @@ function readTimes(piece, usualTime) {
   }
 
   let start;
+  let guessed = null;
   if (isExact(first)) {
     start = exact(first);
   } else if (isExact(last)) { // "5-10pm": the start within 12 hours before the end
@@ -201,14 +216,16 @@ function readTimes(piece, usualTime) {
       .find((t) => t !== end && (end - t + MINUTES_PER_DAY) % MINUTES_PER_DAY <= HALF_DAY);
   } else if (usualTime === "evening" && first.hour < 12) {
     start = exact(first) + HALF_DAY;
+    guessed = usualTime;
   } else if (usualTime === "day") {
     start = exact(first) + (first.hour < 5 ? HALF_DAY : 0);
+    guessed = usualTime;
   } else {
     return { unclear: true };
   }
   const end = isExact(last) ? exact(last) : firstAfter(last, start);
   if (start === undefined || end === undefined) return null;
-  return { start: toTime(start), end: toTime(end) };
+  return { start: toTime(start), end: toTime(end), guessed };
 }
 
 // ---------- Step 3: put the pieces together ----------
@@ -244,6 +261,7 @@ function parseRoster(rawText, today, usualTime = null) {
   const sameLine = (item, piece) => !text.slice(item.end, piece.start).includes("\n");
 
   for (const piece of findPieces(text)) {
+    if (piece.type === "asOf") continue;
     const last = found.at(-1)?.section === section ? found.at(-1) : null;
     const gap = previous ? text.slice(previous.end, piece.start) : "";
 
@@ -320,6 +338,7 @@ function parseRoster(rawText, today, usualTime = null) {
           shift: { date: date.value, rosteredStart: times.start ?? "", rosteredEnd: times.end ?? "" },
           weekday: weekday && weekdayNumber(weekday),
           minutes: null, notes: [], warnings: date.warning ? [date.warning] : [],
+          guessed: times.guessed ?? null,
           text: `${date.piece.text}, ${piece.text}`,
         };
         if (date.piece.monthNumber) {
@@ -372,6 +391,7 @@ function tidyFound(found) {
       twin[field] = [...new Set([...twin[field], ...item[field]])];
     }
     twin.minutes ??= item.minutes;
+    twin.guessed &&= item.guessed; // one message with am/pm is enough
   }
   for (const item of result) {
     const isRemoved = result.some((other) => other.kind === "removed" && sameTimes(other.shift, item.shift));
@@ -393,6 +413,7 @@ function breakFromMessage(item) {
 
 // Compares one item with the saved shifts and with the rest of the paste.
 // item.shift is a full shift here, with workplaceId and breakMinutes.
+// item.guessed is null once the user has chosen the times.
 // item.action is "add", the id of the saved shift to replace, or "".
 function checkFound(item, items, savedShifts, workplaces) {
   const { shift } = item;
@@ -401,6 +422,7 @@ function checkFound(item, items, savedShifts, workplaces) {
     (saved) => saved.workplaceId === shift.workplaceId && saved.date === shift.date
   );
   const isSaved = sameDay.some((saved) => sameTimes(saved, shift));
+  const notes = [...item.notes];
   const warnings = [...item.warnings];
   const hasTimes = shift.rosteredStart && shift.rosteredEnd;
 
@@ -409,6 +431,14 @@ function checkFound(item, items, savedShifts, workplaces) {
     if (real !== item.weekday) {
       const date = formatDay(shift.date, { day: "numeric", month: "short", year: "numeric" });
       warnings.push(`${date} is a ${weekdayName(real)}, but the message says ${weekdayName(item.weekday)}.`);
+    }
+  }
+  if (item.guessed) {
+    notes.push(`No am or pm in the message. Read as ${item.guessed}.`);
+    const { rosteredStart: start, rosteredEnd: end } = shift;
+    const endsAfterMidnight = endsNextDay(start, end) && end !== "00:00";
+    if (item.guessed === "evening" && (start >= "22:00" || endsAfterMidnight)) {
+      warnings.push("This is very late for a guess. Check if it is am or pm.");
     }
   }
   if (hasTimes) {
@@ -437,7 +467,7 @@ function checkFound(item, items, savedShifts, workplaces) {
   const needsChoice = !isSaved && sameDay.length > 0 && !replaced && item.action !== "add";
   const canTick = errors.length === 0 && !isSaved && !needsChoice;
   return {
-    errors, warnings, isSaved, replaced, canTick,
+    errors, notes, warnings, isSaved, replaced, canTick,
     sameDay: isSaved ? [] : sameDay,
     isClean: canTick && warnings.length === 0, // ticked without asking
   };
