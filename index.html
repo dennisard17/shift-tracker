@@ -3,92 +3,112 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101418">
+  <meta name="color-scheme" content="dark">
   <title>Shift Tracker</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
-    <h1>Shift Tracker</h1>
-    <p>Your data is saved only in this browser.</p>
-  </header>
+  <p id="storage-error" class="error" role="alert" hidden></p>
 
-  <main>
-    <p id="storage-error" class="error" role="alert" hidden></p>
+  <main id="home-screen" class="screen">
+    <header class="screen-head">
+      <h1 tabindex="-1">Shift Tracker</h1>
+      <button type="button" id="open-workplaces" class="pill">Workplaces</button>
+    </header>
 
-    <section class="card" aria-labelledby="summary-title">
-      <h2 id="summary-title">This week</h2>
-      <p id="summary-hours"></p>
-      <p>Estimated pay before tax: <strong id="summary-pay"></strong></p>
-      <p id="summary-planned" class="hint">Includes planned shifts</p>
-      <p class="hint">Evening rates, allowances and public holidays are not included yet.</p>
-    </section>
+    <div id="next-shift"></div>
 
-    <section aria-labelledby="shifts-title">
-      <div class="section-head">
-        <h2 id="shifts-title">Shifts</h2>
-        <div class="head-buttons">
-          <button type="button" id="paste-roster">Paste roster</button>
-          <button type="button" id="add-shift" class="primary">Add shift</button>
-        </div>
+    <section aria-labelledby="week-title">
+      <div class="row">
+        <h2 id="week-title">This week</h2>
+        <span id="week-dates" class="muted"></span>
       </div>
-      <p class="hint">All amounts are estimated pay before tax.</p>
-      <div id="shift-list"></div>
+      <ol id="week-days"></ol>
+      <ul id="week-places"></ul>
+      <div class="totals-row">
+        <p><span id="week-pay" class="big-number"></span> <span class="hint">Estimated pay before tax</span></p>
+        <p><span id="week-hours" class="big-number"></span> <span id="week-hours-note" class="hint"></span></p>
+      </div>
     </section>
 
-    <section aria-labelledby="workplaces-title">
-      <div class="section-head">
-        <h2 id="workplaces-title">Workplaces</h2>
-        <button type="button" id="add-workplace" class="primary">Add workplace</button>
-      </div>
-      <div id="workplace-list"></div>
+    <section id="later" aria-labelledby="later-title">
+      <h2 id="later-title">Later this week</h2>
+      <div id="later-list"></div>
     </section>
+
+    <button type="button" id="open-shifts" class="link-row">All shifts
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M7 4l5 5-5 5"/></svg>
+    </button>
+
+    <footer>
+      <p>Your data is saved only in this browser.</p>
+      <p>© 2026 ArdSolutions</p>
+    </footer>
+
+    <div class="bottom-bar">
+      <p id="saved-note" role="status"></p>
+      <button type="button" id="add-shifts" class="primary big">Add shifts</button>
+    </div>
   </main>
 
-  <dialog id="workplace-dialog" aria-labelledby="workplace-dialog-title">
+  <main id="shifts-screen" class="screen" hidden>
+    <header class="screen-head"><button type="button" class="back" data-back>Back</button></header>
+    <h1 class="title" tabindex="-1">All shifts</h1>
+    <p class="hint">All amounts are estimated pay before tax. Evening rates, allowances and public holidays are not included yet.</p>
+    <div id="shift-list"></div>
+  </main>
+
+  <main id="workplaces-screen" class="screen" hidden>
+    <header class="screen-head"><button type="button" class="back" data-back>Back</button></header>
+    <h1 class="title" tabindex="-1">Workplaces</h1>
+    <div id="workplace-list"></div>
+    <button type="button" id="add-workplace" class="primary big">Add workplace</button>
+  </main>
+
+  <main id="workplace-screen" class="screen" hidden>
     <form id="workplace-form" novalidate>
-      <h2 id="workplace-dialog-title"></h2>
-      <label>Name
+      <header class="screen-head">
+        <button type="button" class="back" data-back>Back</button>
+        <h1 id="workplace-title" class="small-title" tabindex="-1"></h1>
+      </header>
+      <label>Workplace name
         <input name="name" type="text" maxlength="60" autocomplete="off">
       </label>
       <fieldset>
-        <legend>Hourly rate before tax</legend>
-        <p class="hint">Before tax means the full rate, before any tax is taken out.</p>
-        <label class="wide">Weekday (Monday to Friday)
-          <input name="weekdayRate" type="number" min="0" step="any" inputmode="decimal">
-        </label>
-        <label>Saturday
-          <input name="saturdayRate" type="number" min="0" step="any" inputmode="decimal" placeholder="Optional">
-        </label>
-        <label>Sunday
-          <input name="sundayRate" type="number" min="0" step="any" inputmode="decimal" placeholder="Optional">
-        </label>
-        <p class="hint">Leave Saturday or Sunday empty to use the weekday rate. Evening rates, allowances and public holidays are not included yet.</p>
+        <legend>Colour: <span id="colour-name"></span></legend>
+        <div id="colour-choices"></div>
       </fieldset>
       <fieldset>
-        <legend>For pasted rosters (optional)</legend>
-        <label>Usual break (minutes)
-          <input name="usualBreak" type="number" min="0" step="1" inputmode="numeric" placeholder="0">
-        </label>
-        <label>Usual shift time
-          <select name="usualTime">
-            <option value="">Not set</option>
-            <option value="day">Day</option>
-            <option value="evening">Evening</option>
-          </select>
-        </label>
-        <p class="hint">The usual shift time is used when a message has no am or pm and your saved shifts do not help.</p>
+        <legend>Hourly rate before tax</legend>
+        <div class="three">
+          <label>Weekday
+            <input name="weekdayRate" type="number" min="0" step="any" inputmode="decimal">
+          </label>
+          <label>Saturday
+            <input name="saturdayRate" type="number" min="0" step="any" inputmode="decimal" placeholder="Same">
+          </label>
+          <label>Sunday
+            <input name="sundayRate" type="number" min="0" step="any" inputmode="decimal" placeholder="Same">
+          </label>
+        </div>
+        <p class="hint">Weekday is Monday to Friday. Before tax means the full rate, before any tax is taken out. Leave Saturday or Sunday empty to use the weekday rate.</p>
+        <p class="hint">Evening rates, allowances and public holidays are not included yet.</p>
       </fieldset>
+      <label class="side">Usual unpaid break (minutes)
+        <input name="usualBreak" type="number" min="0" step="1" inputmode="numeric" placeholder="0">
+      </label>
+      <p class="hint">The usual break is used for pasted rosters.</p>
       <ul class="error" role="alert" hidden></ul>
-      <div class="buttons">
-        <button type="button" data-close>Cancel</button>
-        <button type="submit" class="primary">Save</button>
-      </div>
+      <button type="submit" class="primary big">Save</button>
+      <footer><p>© 2026 ArdSolutions</p></footer>
     </form>
-  </dialog>
+  </main>
 
-  <dialog id="shift-dialog" aria-labelledby="shift-dialog-title">
+  <main id="shift-screen" class="screen" hidden>
     <form id="shift-form" novalidate>
-      <h2 id="shift-dialog-title"></h2>
+      <header class="screen-head"><button type="button" class="back" data-back>Back</button></header>
+      <h1 id="shift-title" class="title" tabindex="-1"></h1>
       <label>Workplace
         <select name="workplaceId"></select>
       </label>
@@ -114,43 +134,48 @@
         <input name="breakMinutes" type="number" min="0" step="1" inputmode="numeric" placeholder="0">
       </label>
       <ul class="error" role="alert" hidden></ul>
-      <div class="buttons">
-        <button type="button" data-close>Cancel</button>
-        <button type="submit" class="primary">Save</button>
-      </div>
+      <button type="submit" class="primary big">Save</button>
+      <button type="button" id="delete-shift" class="danger">Delete shift</button>
     </form>
-  </dialog>
+  </main>
 
-  <dialog id="paste-dialog" aria-label="Paste roster">
+  <main id="paste-screen" class="screen" hidden>
     <form id="paste-form" novalidate>
-      <h2>Paste roster</h2>
+      <header class="screen-head"><button type="button" class="back" data-back>Back</button></header>
+      <h1 class="title" tabindex="-1">Paste roster</h1>
       <label>Workplace
         <select name="workplaceId"></select>
       </label>
       <label>Roster message
-        <textarea name="message" rows="7" autocomplete="off"></textarea>
+        <textarea name="message" rows="9" autocomplete="off"></textarea>
       </label>
       <p class="hint">You check every shift before it is saved. The message itself is not saved.</p>
       <ul class="error" role="alert" hidden></ul>
-      <div class="buttons">
-        <button type="button" data-close>Cancel</button>
-        <button type="submit" class="primary">Find shifts</button>
-      </div>
+      <button type="submit" class="primary big">Find shifts</button>
     </form>
+  </main>
 
-    <form id="review-form" novalidate hidden>
-      <h2 id="review-title" tabindex="-1"></h2>
+  <main id="review-screen" class="screen" hidden>
+    <form id="review-form" novalidate>
+      <header class="screen-head"><button type="button" class="back" data-back>Back</button></header>
+      <h1 id="review-title" class="title" tabindex="-1"></h1>
       <p id="review-empty">No shifts to add were found in this message. You can add the shift yourself.</p>
       <div id="review-half"></div>
       <div id="review-list"></div>
-      <p id="review-total" role="status"></p>
-      <ul class="error" role="alert" hidden></ul>
-      <div class="buttons">
-        <button type="button" id="review-back">Back</button>
+      <div class="bottom-bar">
+        <p id="review-total" role="status"></p>
+        <ul class="error" role="alert" hidden></ul>
         <button type="button" id="review-add">Add shift</button>
-        <button type="submit" id="review-save" class="primary"></button>
+        <button type="submit" id="review-save" class="primary big"></button>
       </div>
     </form>
+  </main>
+
+  <dialog id="add-sheet" class="sheet" aria-labelledby="add-title">
+    <h2 id="add-title" tabindex="-1">Add shifts</h2>
+    <button type="button" id="paste-roster" class="primary big">Paste roster</button>
+    <button type="button" id="add-shift" class="big">Type a shift</button>
+    <button type="button" class="quiet" data-back>Cancel</button>
   </dialog>
 
   <dialog id="ask-dialog" aria-labelledby="ask-title" aria-describedby="ask-text">
@@ -168,8 +193,12 @@
   </dialog>
 
   <script src="hours.js"></script>
+  <script src="week.js"></script>
   <script src="roster.js"></script>
+  <script src="screens.js"></script>
   <script src="app.js"></script>
+  <script src="home.js"></script>
   <script src="paste.js"></script>
+  <script src="start.js"></script>
 </body>
 </html>

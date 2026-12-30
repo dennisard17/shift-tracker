@@ -1,11 +1,10 @@
-// The page: saving data, showing lists and handling buttons.
+// Saving data, the lists of shifts and workplaces, and their forms.
 // User input is always shown with textContent, never as HTML.
 
 const STORAGE_KEY = "shift-tracker";
 // Each old version has its own backup, for example "shift-tracker-backup-v1".
 // A backup is never changed again.
 const backupKey = (version) => `shift-tracker-backup-v${version}`;
-const byId = (id) => document.getElementById(id);
 
 // ---------- Saved data ----------
 
@@ -111,26 +110,20 @@ let shownState = ""; // what the page showed last, see refreshIfOutdated
 
 function render() {
   const groups = groupShifts(data.shifts, todayText());
-  renderSummary(groups.thisWeek);
+  renderHome(groups);
   renderShifts(groups);
   renderWorkplaces();
   shownState = currentState();
 }
 
-// Changes when a new day starts or when a planned shift finishes.
+// Changes when a new day starts, or when a shift starts or ends.
 function currentState() {
-  return `${todayText()} ${data.shifts.filter((shift) => isPlanned(shift)).length}`;
+  const count = (test) => data.shifts.filter((shift) => test(shift)).length;
+  return `${todayText()} ${count(isPlanned)} ${count(isRunning)}`;
 }
 
 function refreshIfOutdated() {
   if (!document.hidden && currentState() !== shownState) render();
-}
-
-function renderSummary(thisWeek) {
-  const total = addUp(thisWeek.shifts);
-  byId("summary-hours").textContent = formatHours(total.minutes);
-  byId("summary-pay").textContent = formatMoney(total.cents / 100);
-  byId("summary-planned").hidden = !total.includesPlanned;
 }
 
 function renderShifts({ thisWeek, upcoming, past }) {
@@ -173,6 +166,15 @@ function foldable(key, className, ...summaryParts) {
   return details;
 }
 
+// A colour never stands alone: the name is always next to it.
+function nameWithColour(workplace, tag = "strong") {
+  const node = element(tag, "", "named");
+  const swatch = element("span", "", "swatch");
+  swatch.style.setProperty("--place", colourHex(workplace));
+  node.append(swatch, workplace?.name ?? "Unknown workplace");
+  return node;
+}
+
 // A group with its title and totals, which also show when it is closed.
 function shiftGroup(key, title, shifts) {
   const total = addUp(shifts);
@@ -189,10 +191,11 @@ function weekGroup(section, week, name = "") {
 }
 
 function shiftCard(shift) {
-  const name = findWorkplace(shift.workplaceId)?.name ?? "Unknown workplace";
+  const workplace = findWorkplace(shift.workplaceId);
+  const name = placeName(shift);
   const { rosteredStart: start, rosteredEnd: end } = shift;
   const top = element("span", "", "row");
-  top.append(element("strong", name), element("strong", formatHours(countedMinutes(shift)), "amount"));
+  top.append(nameWithColour(workplace), element("strong", formatHours(countedMinutes(shift)), "amount"));
   const bottom = element("span", "", "row");
   bottom.append(
     element("span", `${formatShortDate(shift.date)}, ${start}-${end}`),
@@ -209,12 +212,17 @@ function shiftCard(shift) {
   return card;
 }
 
-// Opens the groups around a shift or week and moves the focus there.
-// Saving builds the list again, so without this the keyboard position is lost.
+// Finds a shift or week on the open screen, opens the groups around it and moves
+// the focus there. Saving builds the lists again, so without this the keyboard
+// position is lost.
 function showGroup(key) {
-  const target = [...document.querySelectorAll("#shift-list details")]
-    .find((group) => group.dataset.key === key);
+  const target = [...byId(topScreen()).querySelectorAll("[data-key]")]
+    .find((node) => node.dataset.key === key);
   if (!target) return false;
+  if (target.tagName !== "DETAILS") {
+    target.focus();
+    return true;
+  }
   for (let group = target.parentElement.closest("details"); group;
     group = group.parentElement.closest("details")) {
     group.open = true;
@@ -234,7 +242,7 @@ function renderWorkplaces() {
   for (const workplace of sorted) {
     const card = element("article", "", "card");
     card.dataset.id = workplace.id;
-    card.append(element("strong", workplace.name));
+    card.append(nameWithColour(workplace));
     for (const type of DAY_TYPES) {
       const note = workplace[`${type}Rate`] === null ? " (same as weekday)" : "";
       card.append(element("p", `${DAY_NAMES[type]}: ${formatRate(rateFor(workplace, type))} per hour${note}`));
@@ -245,37 +253,6 @@ function renderWorkplaces() {
     );
     list.append(card);
   }
-}
-
-// ---------- Questions ----------
-
-// Shows a question and waits for the answer: true for yes, false for no.
-// Without a "no" text it is a simple message with one button.
-// With showRateChoice it also shows which shifts should get a new rate.
-function ask({ title, text, yes, no, showRateChoice = false }) {
-  const dialog = byId("ask-dialog");
-  byId("ask-title").textContent = title;
-  byId("ask-text").textContent = text;
-  byId("ask-yes").textContent = yes;
-  byId("ask-no").textContent = no ?? "";
-  byId("ask-no").hidden = !no;
-  byId("rate-choice").hidden = !showRateChoice;
-  byId("rate-later").checked = true;
-  dialog.showModal();
-  return new Promise((resolve) => {
-    // Answer right away on the click. The dialog's own "close" event can come
-    // late and mix up the answers of two questions.
-    const answer = (value) => {
-      dialog.close();
-      resolve(value);
-    };
-    byId("ask-yes").onclick = () => answer(true);
-    byId("ask-no").onclick = () => answer(false);
-    dialog.oncancel = (event) => { // Esc key or phone back button
-      event.preventDefault();
-      answer(false);
-    };
-  });
 }
 
 // ---------- Forms ----------
@@ -325,10 +302,24 @@ function setUpErrors(form, findErrors) {
   };
 }
 
-// Returns true if the data was saved.
+// What is in the form now, to see if the user changed something.
+function formValues(form) {
+  const fields = [...form.elements].filter((field) => field.name);
+  return JSON.stringify(fields.map((field) => (field.type === "radio" ? field.checked : readField(field))));
+}
+
+// Opens a filled-in form. Going back asks first if the values changed.
+function openForm(form, open = openScreen) {
+  const { id } = form.closest(".screen");
+  const values = formValues(form);
+  screenRules[id] = { isForm: true, isChanged: () => formValues(form) !== values };
+  open(id);
+}
+
+// Returns true if the data was saved. Then the user is back where they came from.
 function saveFromForm(form, newData) {
   if (saveData(newData)) {
-    form.closest("dialog").close();
+    leaveForms();
     return true;
   }
   const list = form.querySelector("ul.error");
@@ -337,26 +328,45 @@ function saveFromForm(form, newData) {
   return false;
 }
 
-for (const button of document.querySelectorAll("[data-close]")) {
-  button.addEventListener("click", () => button.closest("dialog").close());
+// ---------- Workplaces ----------
+
+for (const { id, name, hex } of COLOURS) {
+  const label = element("label", "", "colour");
+  const radio = element("input");
+  radio.type = "radio";
+  radio.name = "colour";
+  radio.value = id;
+  radio.setAttribute("aria-label", name);
+  label.style.setProperty("--place", hex);
+  label.append(radio);
+  byId("colour-choices").append(label);
 }
 
-// ---------- Workplaces ----------
+function showColour() {
+  const form = byId("workplace-form");
+  const colour = COLOURS.find(({ id }) => id === form.elements.colour.value);
+  byId("colour-name").textContent = colour.name;
+  form.style.setProperty("--place", colour.hex);
+}
+byId("workplace-form").addEventListener("input", showColour);
 
 function openWorkplaceForm(id = null) {
   const form = byId("workplace-form");
   const workplace = findWorkplace(id);
   editingId = id;
   form.reset(); // also clears old error messages
-  byId("workplace-dialog-title").textContent = workplace ? "Edit workplace" : "Add workplace";
+  byId("workplace-title").textContent = workplace ? "Edit workplace" : "Add workplace";
   if (workplace) {
     form.elements.name.value = workplace.name;
     // An empty rate is null, and null shows as an empty field.
     for (const type of DAY_TYPES) form.elements[`${type}Rate`].value = workplace[`${type}Rate`];
     form.elements.usualBreak.value = workplace.usualBreak;
-    form.elements.usualTime.value = workplace.usualTime ?? "";
   }
-  byId("workplace-dialog").showModal();
+  form.elements.colour.value = COLOURS.some(({ id }) => id === workplace?.colour)
+    ? workplace.colour
+    : nextColour(data.workplaces);
+  showColour();
+  openForm(form);
 }
 
 byId("add-workplace").addEventListener("click", () => openWorkplaceForm());
@@ -366,7 +376,7 @@ function readWorkplaceForm() {
   const input = { name: readField(elements.name) };
   for (const type of DAY_TYPES) input[`${type}Rate`] = readField(elements[`${type}Rate`]);
   input.usualBreak = readField(elements.usualBreak);
-  input.usualTime = elements.usualTime.value;
+  input.colour = elements.colour.value;
   return input;
 }
 
@@ -381,13 +391,16 @@ byId("workplace-form").addEventListener("submit", async (event) => {
 
   const input = readWorkplaceForm();
   const old = findWorkplace(editingId);
-  const workplace = { id: editingId ?? newId(), name: input.name };
+  // Start from the old workplace, so its usual shift time is kept. The form does
+  // not show it, but pasting still uses it if saved shifts do not help.
+  const workplace = {
+    usualTime: null, ...old, id: editingId ?? newId(), name: input.name, colour: input.colour,
+  };
   for (const type of DAY_TYPES) {
     const rate = input[`${type}Rate`];
     workplace[`${type}Rate`] = rate ? Number(rate) : null;
   }
   workplace.usualBreak = input.usualBreak ? Number(input.usualBreak) : null;
-  workplace.usualTime = input.usualTime || null;
 
   let shifts = data.shifts;
   const changes = old ? findRateChanges(old, workplace) : [];
@@ -417,6 +430,7 @@ byId("workplace-form").addEventListener("submit", async (event) => {
 // Moves the focus to the workplace's Edit button, or to "Add workplace".
 function focusWorkplace(id) {
   const card = [...byId("workplace-list").children].find((node) => node.dataset.id === id);
+  if (topScreen() !== "workplaces-screen") return; // it was opened from home
   (card?.querySelector("button") ?? byId("add-workplace")).focus();
 }
 
@@ -474,30 +488,38 @@ function fillWorkplaces(select) {
   if (data.workplaces.length === 1) select.value = data.workplaces[0].id;
 }
 
-// Returns true if there is a workplace. If not, it tells the user to add one.
-function hasWorkplace() {
+// Returns true if there is a workplace. If not, the user can add one.
+async function hasWorkplace() {
   if (data.workplaces.length > 0) return true;
-  ask({ title: "Add a workplace first", text: "Every shift needs a workplace.", yes: "OK" });
+  const add = await ask({
+    title: "Add a workplace first",
+    text: "Every shift needs a workplace.",
+    yes: "Add workplace",
+    no: "Not now",
+  });
+  if (add) openWorkplaceForm();
   return false;
 }
 
-function openShiftForm(id = null) {
-  if (!hasWorkplace()) return;
+// open is openScreen or replaceScreen, see screens.js.
+function openShiftForm(id = null, open = openScreen, workplaceId = null) {
   const form = byId("shift-form");
   const shift = findShift(id);
   editingId = id;
   form.reset(); // also clears old error messages
-  byId("shift-dialog-title").textContent = shift ? "Edit shift" : "Add shift";
+  byId("shift-title").textContent = shift ? "Edit shift" : "Add shift";
 
   fillWorkplaces(form.elements.workplaceId);
   if (shift) {
     for (const field of SHIFT_FIELDS) form.elements[field].value = shift[field];
   }
   for (const field of TIME_FIELDS) fillTime(...timeSelects(form, field), shift?.[field]);
-  byId("shift-dialog").showModal();
+  if (workplaceId) form.elements.workplaceId.value = workplaceId;
+  byId("delete-shift").hidden = !shift;
+  openForm(form, open);
 }
 
-byId("add-shift").addEventListener("click", () => openShiftForm());
+byId("delete-shift").addEventListener("click", () => deleteShift(editingId));
 
 function readShiftForm() {
   const form = byId("shift-form");
@@ -535,6 +557,7 @@ byId("shift-form").addEventListener("submit", async (event) => {
   shift.rate = rateForShift(shift, old, findWorkplace(shift.workplaceId), todayText());
   if (saveFromForm(form, { ...data, shifts: addOrReplace(data.shifts, shift) })) {
     showGroup(`shift-${shift.id}`);
+    tellSaved("Shift saved.", [shift]);
   }
 });
 
@@ -542,7 +565,7 @@ async function deleteShift(id) {
   const shift = findShift(id);
   const confirmed = await ask({
     title: "Delete this shift?",
-    text: `${findWorkplace(shift.workplaceId)?.name ?? "Unknown workplace"}, ` +
+    text: `${placeName(shift)}, ` +
       `${formatDate(shift.date)}, ${formatTimes(shift.rosteredStart, shift.rosteredEnd)}. ` +
       "This cannot be undone.",
     yes: "Delete",
@@ -556,22 +579,11 @@ async function deleteShift(id) {
     .map((group) => group.dataset.key)
     .reverse();
   if (saveData({ ...data, shifts: data.shifts.filter((other) => other.id !== id) })) {
-    if (!groups.some(showGroup)) document.querySelector("#shift-list summary").focus();
+    leaveForms(); // if it was deleted in the form
+    tellSaved("Shift deleted.");
+    if (topScreen() === "shifts-screen" && !groups.some(showGroup)) {
+      document.querySelector("#shift-list summary").focus();
+    }
   }
 }
 
-// ---------- Start ----------
-
-// If the app is open in two tabs, reload this one when the other tab saves.
-// Reloading also closes open forms, so an old form cannot undo the change.
-window.addEventListener("storage", (event) => {
-  if (event.key === STORAGE_KEY || event.key === null) location.reload();
-});
-
-// A new week may have started, or a planned shift may have finished, while the
-// user was away.
-document.addEventListener("visibilitychange", refreshIfOutdated);
-window.addEventListener("focus", refreshIfOutdated);
-
-loadData();
-render();

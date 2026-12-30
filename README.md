@@ -2,10 +2,11 @@
 One dashboard for casual shifts, hours and estimated pay
 
 ## What works now
-- Add, edit and delete workplaces and shifts.
+- See your next shift, this week in seven columns, and your estimated pay and hours.
+- Add, edit and delete workplaces and shifts. Each workplace has its own colour.
 - Set a weekday rate for each workplace, and Saturday and Sunday rates if they are different.
 - Paste a roster message, check the shifts found, then save them.
-- See shifts grouped by week. Past weeks are grouped by month.
+- See all shifts grouped by week. Past weeks are grouped by month.
 - See the hours and estimated pay before tax for each shift, week and month. They use rostered times.
 - When a rate changes, choose if it is for today and later only, or for all shifts.
 
@@ -13,10 +14,13 @@ The rest of the dashboard and the optional work hour limit come next.
 
 ## How to open it
 Download or clone the repo, then open `index.html` in a browser. There is nothing to install.
-Open `tests.html` to run the tests for the hour rules.
+Open `tests.html` to run the tests for the rules.
 
 ## Your data
 Data is saved only in the browser you use. Pasted roster messages are not saved. It is not sent anywhere. Clearing the browser's site data deletes it.
+
+## Fonts
+Inter and Space Grotesk are in the `fonts` folder with their licences (SIL Open Font License 1.1). The app makes no requests to other sites.
 
 ## Known limitations
 - Pasted rosters are read with fixed rules, so some message formats are not found. Always check the review.
