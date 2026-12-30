@@ -42,6 +42,10 @@
 ## Dashboard
 - Upcoming shifts, hours this week (Monday to Sunday), estimated pay
   before tax per workplace and in total.
+- Shifts are grouped in this week, upcoming weeks and past weeks. Past
+  weeks are grouped by month. A week belongs to the month of its Monday.
+- Every week and month shows its total hours and estimated pay. Titles
+  show the year.
 
 ## Work hour limit (optional)
 - Based on rostered hours. Tell the user so.

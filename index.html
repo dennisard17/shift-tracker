@@ -15,10 +15,11 @@
   <main>
     <p id="storage-error" class="error" role="alert" hidden></p>
 
-    <section id="total" class="card" aria-labelledby="total-title" hidden>
-      <h2 id="total-title">Estimated pay before tax</h2>
-      <p id="total-pay"></p>
-      <p id="total-hours"></p>
+    <section class="card" aria-labelledby="summary-title">
+      <h2 id="summary-title">This week</h2>
+      <p id="summary-hours"></p>
+      <p>Estimated pay before tax: <strong id="summary-pay"></strong></p>
+      <p id="summary-planned" class="hint">Includes planned shifts</p>
       <p class="hint">Evening rates, allowances and public holidays are not included yet.</p>
     </section>
 
@@ -27,6 +28,7 @@
         <h2 id="shifts-title">Shifts</h2>
         <button type="button" id="add-shift" class="primary">Add shift</button>
       </div>
+      <p class="hint">All amounts are estimated pay before tax.</p>
       <div id="shift-list"></div>
     </section>
 
