@@ -70,8 +70,25 @@
 - Say it is a guide only, and users should check their own visa rules.
 
 ## Not in level 1
-Actual times, login, server, AI, calendar sync, pasting messages, evening
-rates, allowances, public holiday rates, tax.
+Actual times, login, server, AI, calendar sync, evening rates,
+allowances, public holiday rates, tax.
+
+# Level 2: Paste a roster message
+- The user picks a workplace, pastes messages, checks the shifts found,
+  then saves. Never save without this review.
+- No AI and no server. Do not save the pasted text.
+- Never guess silently. If a date, time or am/pm is unclear, warn and
+  leave the shift unticked. Show what could not be read.
+- If am/pm comes from the workplace's usual time, say so. If a guessed
+  evening shift starts at 22:00 or later, or ends after midnight, warn
+  and leave it unticked.
+- Read numeric dates as day/month. Without a year, use the closest date.
+- A date range is never a shift. Lines below it with only a weekday get
+  their date from the range.
+- Open shifts are listed but never added. Removed shifts are never added.
+- The hours in a message decide the unpaid break if the difference is 60
+  minutes or less. Otherwise use the workplace's usual break.
+- The rules and all examples are in roster.js and tests.html.
 
 # Tech for level 1
 - Plain HTML, CSS and JavaScript, no frameworks. Runs on GitHub Pages.
