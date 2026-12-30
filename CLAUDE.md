@@ -7,21 +7,42 @@
 # Level 1 (now)
 
 ## Workplaces and shifts
-- Add workplaces, each with a name and hourly rate the user enters.
+- Add workplaces, each with a name and hourly rates the user enters:
+  weekday (required), Saturday and Sunday (optional). An empty Saturday
+  or Sunday rate follows the weekday rate, also when it changes later.
 - Add, edit and delete shifts. Each has a workplace, date, rostered
-  start/end, actual start/end and unpaid break. Actual times can be
-  empty.
+  start/end and unpaid break. If a shift finished at a different time,
+  the user edits the shift.
 - Shifts that end after midnight must work. Count them on the date they
   start.
 
+## Rates and pay
+- Use the rate for the day the shift starts, even if it passes midnight.
+- Hours and pay use rostered times. Unpaid breaks are not counted.
+- Round each shift to cents, then add them up.
+- Always call pay "Estimated pay before tax". Say that evening rates,
+  allowances and public holidays are not included yet.
+- Save the rate on each shift. Past shifts keep it, unless their
+  workplace changes or they move between weekday, Saturday and Sunday.
+- When a rate changes, the user chooses "Today and later only" (default)
+  or "All shifts, I typed it wrong". Only day types whose rate changed
+  are updated.
+- Show "includes planned shifts" only when a total includes shifts that
+  have not happened yet.
+
+## Saved data
+- Saved data has a version number. When its shape changes, add a
+  migration that runs once, and keep an untouched backup of the old data
+  first. Never lose a shift.
+- Older shifts may have actual times saved. Keep them in the data, but do
+  not show or count them.
+
 ## Dashboard
-- Upcoming shifts, hours this week (Monday to Sunday), rostered vs
-  actual difference, estimated gross pay per workplace and in total.
-- Hours and pay use actual times if filled in, otherwise rostered times.
-  Unpaid breaks are not counted.
-- Always label pay as an estimate.
+- Upcoming shifts, hours this week (Monday to Sunday), estimated pay
+  before tax per workplace and in total.
 
 ## Work hour limit (optional)
+- Based on rostered hours. Tell the user so.
 - Neutral by default: no limit and no warning. Do not hard-code 48 or
   mention students in the main screens.
 - In profile setup, ask: "Do you have a work hour limit, for example
@@ -43,7 +64,8 @@
 - Say it is a guide only, and users should check their own visa rules.
 
 ## Not in level 1
-Login, server, AI, calendar sync, pasting messages, penalty rates, tax.
+Actual times, login, server, AI, calendar sync, pasting messages, evening
+rates, allowances, public holiday rates, tax.
 
 # Tech for level 1
 - Plain HTML, CSS and JavaScript, no frameworks. Runs on GitHub Pages.

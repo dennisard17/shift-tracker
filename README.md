@@ -3,8 +3,9 @@ One dashboard for casual shifts, hours and estimated pay
 
 ## What works now
 - Add, edit and delete workplaces and shifts.
-- See the hours for each shift. Actual times are used if filled in, otherwise rostered times.
-- When a workplace rate changes, shifts dated today or later use the new rate. Past shifts keep the old rate.
+- Set a weekday rate for each workplace, and Saturday and Sunday rates if they are different.
+- See the hours and estimated pay before tax for each shift and in total. They use rostered times.
+- When a rate changes, choose if it is for today and later only, or for all shifts.
 
 The dashboard and the optional work hour limit come next.
 
@@ -16,4 +17,5 @@ Open `tests.html` to run the tests for the hour rules.
 Data is saved only in the browser you use. It is not sent anywhere. Clearing the browser's site data deletes it.
 
 ## Known limitations
+- Evening rates, allowances and public holidays are not included in the estimated pay.
 - Daylight saving is not counted. A shift that runs through a clock change can be 1 hour too long or too short.
