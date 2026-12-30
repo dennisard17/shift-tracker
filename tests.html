@@ -61,6 +61,11 @@
     check("05:00-22:00 is long", isLongShift(shift({ rosteredStart: "05:00" })), true);
     check("Exactly 12 hours is not long", isLongShift(shift({ rosteredStart: "10:00" })), false);
 
+    // Time choices
+    check("Hour labels", [0, 9, 12, 17].map(hourLabel), ["0 (12 am)", "9 (9 am)", "12 (12 pm)", "17 (5 pm)"]);
+    check("Normal minutes", minuteChoices("30"), ["00", "15", "30", "45"]);
+    check("Saved 10:10 keeps its minutes", minuteChoices("10"), ["00", "10", "15", "30", "45"]);
+
     // Pay
     const three = [paid({ breakMinutes: 30 }), paid({ date: SAT }), paid({ date: SUN })];
     check("Friday, 4.5 hours at 30", pay({ breakMinutes: 30 }), "$135.00");

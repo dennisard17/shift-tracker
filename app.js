@@ -217,7 +217,7 @@ function ask({ title, text, yes, no, showRateChoice = false }) {
 
 let editingId = null; // null means we are adding something new
 
-// Reads a field. The browser gives "" for half-typed input such as "17:--",
+// Reads a field. The browser gives "" for half-typed input such as "12/--/2027",
 // so we return "invalid" to show an error instead of ignoring it.
 function readField(field) {
   return field.validity.badInput ? "invalid" : field.value.trim();
@@ -228,8 +228,10 @@ function showErrors(form, errors) {
   list.replaceChildren(...errors.map((error) => element("li", error.message)));
   list.hidden = errors.length === 0;
   for (const field of form.elements) field.removeAttribute("aria-invalid");
-  for (const error of errors) form.elements[error.field].setAttribute("aria-invalid", "true");
-  if (errors.length > 0) form.elements[errors[0].field].focus();
+  // A time has two dropdowns. Its error is shown on the hour.
+  const findField = ({ field }) => form.elements[field] ?? form.elements[`${field}Hour`];
+  for (const error of errors) findField(error).setAttribute("aria-invalid", "true");
+  if (errors.length > 0) findField(errors[0]).focus();
 }
 
 function saveFromForm(form, newData) {
@@ -330,7 +332,26 @@ async function deleteWorkplace(id) {
 
 // ---------- Shifts ----------
 
-const SHIFT_FIELDS = ["workplaceId", "date", "rosteredStart", "rosteredEnd", "breakMinutes"];
+const SHIFT_FIELDS = ["workplaceId", "date", "breakMinutes"];
+const TIME_FIELDS = ["rosteredStart", "rosteredEnd"];
+
+// Fills the hour and minute dropdowns. Without a time, the hour is empty and
+// the minute is 00.
+function fillTime(form, field, time = "") {
+  const [hour = "", minute = "00"] = time ? time.split(":") : [];
+  const hours = HOURS.map((h) => new Option(hourLabel(h), String(h).padStart(2, "0")));
+  const minutes = minuteChoices(minute).map((m) => new Option(m, m));
+  form.elements[`${field}Hour`].replaceChildren(new Option("Choose", ""), ...hours);
+  form.elements[`${field}Minute`].replaceChildren(...minutes);
+  form.elements[`${field}Hour`].value = hour;
+  form.elements[`${field}Minute`].value = minute;
+}
+
+// "17" and "30" -> "17:30". Returns "" if no hour is chosen.
+function readTime(form, field) {
+  const hour = form.elements[`${field}Hour`].value;
+  return hour && `${hour}:${form.elements[`${field}Minute`].value}`;
+}
 
 function openShiftForm(id = null) {
   if (data.workplaces.length === 0) {
@@ -350,6 +371,7 @@ function openShiftForm(id = null) {
   if (shift) {
     for (const field of SHIFT_FIELDS) form.elements[field].value = shift[field];
   }
+  for (const field of TIME_FIELDS) fillTime(form, field, shift?.[field]);
   byId("shift-dialog").showModal();
 }
 
@@ -360,6 +382,7 @@ byId("shift-form").addEventListener("submit", async (event) => {
   const form = event.target;
   const input = {};
   for (const field of SHIFT_FIELDS) input[field] = readField(form.elements[field]);
+  for (const field of TIME_FIELDS) input[field] = readTime(form, field);
   const errors = checkShift(input, data.workplaces);
   showErrors(form, errors);
   if (errors.length > 0) return;

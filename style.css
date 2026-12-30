@@ -89,6 +89,13 @@ fieldset {
 }
 
 fieldset .wide, fieldset .hint, .choice { grid-column: 1 / -1; }
+.time {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: 2.5rem 3fr 2fr;
+  gap: 0.75rem;
+}
+.time span { align-self: end; line-height: 2.75rem; } /* in line with the dropdowns */
 #rate-choice { margin-top: 0.75rem; }
 .choice { display: flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; }
 .choice input { flex-shrink: 0; width: 1.25rem; min-height: 1.25rem; }
