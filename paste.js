@@ -1,9 +1,7 @@
 // The "Paste roster" screen: paste a message, check the shifts, then save.
 // Uses the reader in roster.js and the helpers in app.js.
 
-// While the user checks the shifts: { workplace, found, rows, usualTime }.
-// usualTime is how times without am/pm are read now. It is remembered only on Save.
-let review = null;
+let review = null; // { workplace, found, rows, toAsk } while the user checks the shifts
 
 // ---------- Paste ----------
 
@@ -17,7 +15,6 @@ function showStep(form) {
 
 byId("paste-roster").addEventListener("click", () => {
   if (!hasWorkplace()) return;
-  showMessage("");
   pasteForm.reset();
   fillWorkplaces(pasteForm.elements.workplaceId);
   showStep(pasteForm);
@@ -30,7 +27,7 @@ byId("paste-dialog").addEventListener("close", () => {
   if (byId("paste-dialog").open) return; // opened again before this event came
   pasteForm.reset();
   byId("review-list").replaceChildren();
-  byId("review-usual").replaceChildren();
+  byId("review-half").replaceChildren();
   review = null;
 });
 
@@ -50,7 +47,8 @@ pasteForm.addEventListener("submit", (event) => {
   if (!pasteFormIsFine()) return;
   const workplace = findWorkplace(pasteForm.elements.workplaceId.value);
   const { found, unread } = parseRoster(
-    pasteForm.elements.message.value, todayText(), workplace.usualTime
+    pasteForm.elements.message.value, todayText(), workplace.usualTime,
+    data.shifts.filter((shift) => shift.workplaceId === workplace.id)
   );
   showReview(workplace, found, unread);
 });
@@ -64,24 +62,12 @@ function showReview(workplace, found, unread) {
     item.action = "";
     item.tick = null; // null means the user has not touched the tick box
   }
-  const shifts = found.filter((item) => item.kind === "shift");
-  review = { workplace, found, unread, usualTime: workplace.usualTime, rows: [] };
-  review.shiftRows = shifts.map(foundRow);
-  showReviewList();
-
-  byId("review-title").textContent =
-    `${shifts.length} ${shifts.length === 1 ? "shift" : "shifts"} found for ${workplace.name}`;
-  byId("review-empty").hidden = shifts.length > 0;
-  byId("review-add").hidden = shifts.length > 0;
-  reviewForm.querySelector("ul.error").hidden = true;
-  showStep(reviewForm);
-  byId("review-title").focus();
-}
-
-function showReviewList() {
-  const { found, unread, shiftRows } = review;
   const ofKind = (kind) => found.filter((item) => item.kind === kind);
-  review.rows = [...shiftRows, ...ofKind("removed").map(removedRow)];
+  const shifts = ofKind("shift");
+  const mine = [...shifts, ...ofKind("removed")];
+  review = { workplace, found, rows: [], toAsk: mine.filter((item) => item.noAmPm && !item.guess) };
+  review.rows = [...shifts.map(foundRow), ...ofKind("removed").map(removedRow)];
+  byId("review-half").replaceChildren(...(review.toAsk.length > 0 ? [askAll()] : []));
 
   const list = byId("review-list");
   list.replaceChildren(...review.rows.map((row) => row.node), ...ofKind("open").map(openCard));
@@ -92,70 +78,88 @@ function showReviewList() {
     card.append(element("strong", "Could not read"), lines);
     list.append(card);
   }
-  showUsualTime();
+
+  byId("review-title").textContent =
+    `${shifts.length} ${shifts.length === 1 ? "shift" : "shifts"} found for ${workplace.name}`;
+  byId("review-empty").hidden = shifts.length > 0;
+  byId("review-add").hidden = shifts.length > 0;
+  reviewForm.querySelector("ul.error").hidden = true;
+  showStep(reviewForm);
   updateReview();
+  byId("review-title").focus();
 }
 
-// ---------- Day or evening ----------
+// ---------- AM or PM ----------
 
-const otherTime = (usualTime) => (usualTime === "day" ? "evening" : "day");
-
-// True while the user still has to choose day or evening for this item.
-const isWaiting = (item) => Boolean(item.noAmPm) && review.usualTime === null;
-
-// Asks "day or evening?" once, or says how the times were read.
-function showUsualTime() {
-  const { found, workplace, usualTime } = review;
-  const box = byId("review-usual");
-  box.hidden = !found.some((item) => item.noAmPm && item.kind !== "open");
-
-  const buttons = element("div", "", "buttons");
-  const addButton = (text, choice) => {
-    const button = element("button", text);
+// Two large buttons. show(half) marks "am", "pm" or none as chosen.
+function halfButtons(name, onChoose) {
+  const node = element("div", "", "am-pm");
+  node.setAttribute("role", "group");
+  node.setAttribute("aria-label", `AM or PM, ${name}`);
+  const buttons = ["am", "pm"].map((half) => {
+    const button = element("button", half.toUpperCase());
     button.type = "button";
-    button.addEventListener("click", () => chooseUsualTime(choice));
-    buttons.append(button);
+    button.addEventListener("click", () => onChoose(half));
+    return { half, button };
+  });
+  node.append(...buttons.map(({ button }) => button));
+  const show = (chosen) => {
+    for (const { half, button } of buttons) button.setAttribute("aria-pressed", half === chosen);
   };
-  if (usualTime === null) {
-    buttons.classList.add("large");
-    addButton("Day", "day");
-    addButton("Evening", "evening");
-    box.replaceChildren(
-      element("strong", "Are these shifts day or evening?"),
-      element("p", "The message has no am or pm.", "hint"),
-      buttons
-    );
-    return;
-  }
-  let text = `Read as ${usualTime}`;
-  if (usualTime === workplace.usualTime) text += ", like last time";
-  else if (workplace.usualTime) text += ", for this message only";
-  const note = element("strong", text);
-  note.tabIndex = -1;
-  addButton(`Switch to ${otherTime(usualTime)}`, otherTime(usualTime));
-  box.replaceChildren(note, buttons);
+  return { node, show };
 }
 
-// Fills in all shifts without am/pm at once. Times the user chose stay.
-function chooseUsualTime(usualTime) {
-  review.usualTime = usualTime;
-  for (const item of review.found) readAs(item, usualTime);
-  for (const row of review.shiftRows) row.refill();
-  showReviewList();
-  byId("review-usual").querySelector("[tabindex]").focus();
+// One choice for all shifts the app has no idea about. A choice the user made
+// for one shift stays.
+function askAll() {
+  const node = element("div", "", "card");
+  const open = () => review.toAsk.filter((item) => item.noAmPm && item.guess?.from !== "user");
+  const buttons = halfButtons("all shifts without am or pm", (half) => {
+    for (const item of open()) chooseHalf(item, half, "all");
+    updateReview();
+  });
+  node.append(
+    element("strong", "Do these shifts start in the AM or PM?"),
+    element("p", "The message does not say it. One tap sets all of them.", "hint"),
+    buttons.node
+  );
+  review.updateAskAll = () => {
+    const items = open();
+    node.hidden = items.length === 0;
+    buttons.show(items[0]?.guess?.half);
+  };
+  return node;
+}
+
+function chooseHalf(item, half, from) {
+  setHalf(item, half, from);
+  if (item.tick) item.tick = null; // the tick was for the old times
+  review.rows.find((row) => row.item === item).refill();
+}
+
+// The AM and PM buttons of one shift.
+function ownHalfButtons(item) {
+  const text = item.noAmPm?.text ?? "";
+  return halfButtons(`shift ${text}`, (half) => {
+    chooseHalf(item, half, "user");
+    updateReview();
+  });
 }
 
 // ---------- Review cards ----------
 
-function describeShift({ date, rosteredStart: start, rosteredEnd: end }) {
+// noAmPm is given if the message has no am or pm. Then its own times are shown
+// until AM or PM is chosen.
+function describeShift({ date, rosteredStart: start, rosteredEnd: end }, noAmPm = null) {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(date) ? formatDate(date) : "No date";
-  return `${day}, ${start && end ? formatTimes(start, end) : "no times"}`;
+  return `${day}, ${start && end ? formatTimes(start, end) : noAmPm?.text ?? "no times"}`;
 }
 
 function openCard(item) {
   const card = element("div", "", "card");
+  const { date } = item.shift;
   card.append(
-    element("strong", describeShift(item.shift)),
+    element("strong", describeShift(item.noAmPm ? { date } : item.shift, item.noAmPm)),
     element("p", "Open shift, not yours yet"),
     element("p", `From the message: ${item.text}`, "hint")
   );
@@ -175,29 +179,39 @@ function tickBox(onChange) {
 
 // A removed shift is never added. If it is saved, the user can delete it.
 function removedRow(item) {
+  const node = element("div", "", "card");
+  const content = element("div");
+  const half = ownHalfButtons(item);
+  node.append(content);
+  if (item.noAmPm) node.append(half.node);
+  const row = { node, item, ticked: false, deleteId: null, update: () => half.show(item.guess?.half) };
+  row.refill = () => {
+    row.deleteId = null;
+    content.replaceChildren(...removedContent(item, row));
+  };
+  row.refill();
+  return row;
+}
+
+function removedContent(item, row) {
   const saved = data.shifts.find(
     (shift) => shift.workplaceId === item.shift.workplaceId && sameTimes(shift, item.shift)
   );
-  const node = element("div", "", "card");
   if (!saved) {
-    node.append(
-      element("strong", describeShift(item.shift)),
-      element("p", "Removed shift. It is not in your saved shifts, so there is nothing to delete.")
-    );
-    return { node, update: () => {} };
+    const isUnclear = item.noAmPm && !item.guess;
+    return [
+      element("strong", describeShift(item.shift, item.noAmPm)),
+      element("p", isUnclear
+        ? "Removed shift. Choose AM or PM to find it in your saved shifts."
+        : "Removed shift. It is not in your saved shifts, so there is nothing to delete."),
+    ];
   }
-  const row = {
-    node,
-    deleteId: null,
-    update: () => {},
-  };
   const { label, text } = tickBox((ticked) => {
     row.deleteId = ticked ? saved.id : null;
     updateReview();
   });
   text.textContent = `Delete saved shift: ${describeShift(saved)}`;
-  node.append(label, element("p", "The message says this shift was removed."));
-  return row;
+  return [label, element("p", "The message says this shift was removed.")];
 }
 
 // Creates a label with a field in it.
@@ -282,9 +296,7 @@ function foundRow(item) {
   });
   const onTime = (field) => (time) => {
     shift[field] = time;
-    item.guessed = null; // the user decided
-    if (shift.rosteredStart && shift.rosteredEnd) item.noAmPm = null;
-    if (review.usualTime === null) showUsualTime(); // maybe no longer needed
+    if (shift.rosteredStart && shift.rosteredEnd) item.noAmPm = item.guess = null; // the user decided
     fillBreak();
     updateReview();
   };
@@ -299,26 +311,27 @@ function foundRow(item) {
     end.box,
     labelled("Unpaid break (minutes)", breakField)
   );
-  node.append(tick.label, notes, actionLabel, details);
+  const half = ownHalfButtons(item);
+  node.append(tick.label, half.node, notes, actionLabel, details);
 
   const showTimes = () => {
     start.fill(shift.rosteredStart);
     end.fill(shift.rosteredEnd);
     // Open if something must be chosen here.
-    details.open = !isWaiting(item) && (!shift.date || !shift.rosteredStart);
+    details.open = !shift.date;
   };
   showTimes();
 
-  // Shows new times after the user chose day or evening.
+  // Shows the new times after the user chose AM or PM.
   row.refill = () => {
-    if (!item.noAmPm) return;
-    if (item.tick) item.tick = null; // the tick was for the old times
     showTimes();
     fillBreak();
   };
 
   row.update = () => {
     const result = checkFound(item, review.found, data.shifts, data.workplaces);
+    half.node.hidden = !item.noAmPm;
+    half.show(item.guess?.half);
     fillActions(result.sameDay);
     row.replaced = result.replaced;
     row.ticked = result.canTick && (item.tick ?? result.isClean);
@@ -326,7 +339,7 @@ function foundRow(item) {
     tick.box.checked = row.ticked;
 
     const isValid = result.errors.length === 0;
-    tick.text.textContent = describeShift(shift) +
+    tick.text.textContent = describeShift(shift, item.noAmPm) +
       (isValid ? `, ${formatHours(countedMinutes(shift))}` : "");
     const breakText = !isValid ? [] : [
       breakFromMessage(item) !== null && !item.breakEdited
@@ -336,8 +349,8 @@ function foundRow(item) {
     const lines = [
       ...(result.isSaved ? ["Already added"] : []), ...breakText, ...result.notes,
     ].map((text) => element("li", text));
-    // The question above comes first, so do not ask for the times here too.
-    const errors = isWaiting(item) ? [] : result.errors;
+    // AM or PM comes first, so do not ask for the times here too.
+    const errors = item.noAmPm && !item.guess ? [] : result.errors;
     const problems = [...errors, ...result.warnings].map((text) => element("li", `Check: ${text}`, "error"));
     notes.replaceChildren(...lines, ...problems);
   };
@@ -346,6 +359,7 @@ function foundRow(item) {
 
 function updateReview() {
   for (const row of review.rows) row.update();
+  review.updateAskAll?.();
   const ticked = review.rows.filter((row) => row.ticked);
   const deleted = review.rows.filter((row) => row.deleteId);
   const minutes = ticked.reduce((sum, { item }) => sum + countedMinutes(item.shift), 0);
@@ -370,19 +384,8 @@ byId("review-add").addEventListener("click", () => {
   byId("shift-form").elements.workplaceId.value = id;
 });
 
-// Tells the user what the app remembers for this workplace.
-function showRemembered(name, usualTime) {
-  showMessage(`Saved. Next time, ${name} is read as ${usualTime}. You can change this in Workplaces.`);
-}
-
-const withUsualTime = (id, usualTime) =>
-  data.workplaces.map((workplace) => (workplace.id === id ? { ...workplace, usualTime } : workplace));
-
-reviewForm.addEventListener("submit", async (event) => {
+reviewForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  const { workplace, usualTime } = review; // closing the screen clears the review
-  const isFirstAnswer = usualTime !== null && workplace.usualTime === null;
-  const isSwitched = usualTime !== workplace.usualTime && !isFirstAnswer;
   const deleteIds = review.rows.map((row) => row.deleteId).filter(Boolean);
   let shifts = data.shifts.filter((shift) => !deleteIds.includes(shift.id));
   const savedIds = [];
@@ -393,26 +396,8 @@ reviewForm.addEventListener("submit", async (event) => {
     shifts = addOrReplace(shifts, shift);
     savedIds.push(shift.id);
   }
-  const workplaces = isFirstAnswer ? withUsualTime(workplace.id, usualTime) : data.workplaces;
-  if (!saveFromForm(reviewForm, { ...data, workplaces, shifts })) return;
-
+  if (!saveFromForm(reviewForm, { ...data, shifts })) return;
   // Open the groups of all new shifts. The focus ends on the first one.
-  const showSaved = () => {
-    for (const id of [...savedIds].reverse()) showGroup(`shift-${id}`);
-    if (savedIds.length === 0) byId("paste-roster").focus();
-  };
-  showSaved();
-  if (isFirstAnswer) showRemembered(workplace.name, usualTime);
-  if (!isSwitched) return;
-
-  const remember = await ask({
-    title: `Read ${workplace.name} as ${usualTime} next time too?`,
-    text: `Your shifts are saved. This is only for messages without am or pm.`,
-    yes: `Yes, use ${usualTime}`,
-    no: `No, keep ${workplace.usualTime}`,
-  });
-  if (remember && saveData({ ...data, workplaces: withUsualTime(workplace.id, usualTime) })) {
-    showSaved();
-    showRemembered(workplace.name, usualTime);
-  }
+  for (const id of savedIds.reverse()) showGroup(`shift-${id}`);
+  if (savedIds.length === 0) byId("paste-roster").focus();
 });

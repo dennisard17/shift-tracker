@@ -79,11 +79,12 @@ allowances, public holiday rates, tax.
 - No AI and no server. Do not save the pasted text.
 - Never guess silently. If a date, time or am/pm is unclear, warn and
   leave the shift unticked. Show what could not be read.
-- If am/pm is missing and the workplace has no usual shift time, ask "day
-  or evening" once in the review. Remember the answer only on Save.
-- If am/pm comes from the workplace's usual time, say so. If a guessed
-  evening shift starts at 22:00 or later, or ends after midnight, warn
-  and leave it unticked.
+- If am/pm is missing, fill in the times from the message and let the user
+  choose only AM or PM. Learn it from saved shifts at the same workplace,
+  then from its usual time (see learnHalf in roster.js). Otherwise ask
+  once for all shifts. Always say why AM or PM was chosen.
+- If a guessed PM shift starts at 22:00 or later, or ends after midnight,
+  warn and leave it unticked, unless saved shifts start at the same hour.
 - Read numeric dates as day/month. Without a year, use the closest date.
 - A date range is never a shift. Lines below it with only a weekday get
   their date from the range.

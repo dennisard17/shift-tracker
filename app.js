@@ -278,15 +278,6 @@ function ask({ title, text, yes, no, showRateChoice = false }) {
   });
 }
 
-// ---------- Messages ----------
-
-// Shows a short message at the bottom of the page until the user closes it.
-function showMessage(text) {
-  byId("message").hidden = text === "";
-  byId("message-text").textContent = text;
-}
-byId("message-close").addEventListener("click", () => showMessage(""));
-
 // ---------- Forms ----------
 
 let editingId = null; // null means we are adding something new

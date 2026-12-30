@@ -176,10 +176,10 @@ const toTime = (minutes) => {
   return `${String(Math.floor(inDay / 60)).padStart(2, "0")}:${String(inDay % 60).padStart(2, "0")}`;
 };
 
-// Returns { start, end, guessed }, { unclear: true } if am/pm is missing and cannot be
-// known, or null if the times are not real. guessed is "day" or "evening" if
-// am/pm comes from the workplace's usual time.
-function readTimes(piece, usualTime) {
+// Returns { start, end }, or null if the times are not real. If am/pm is
+// missing, it returns { unclear: true, hour, text }, unless half is "am" or "pm":
+// then the start is read that way. The end is the first matching time after it.
+function readTimes(piece, half) {
   const read = (n) => ({
     hour: Number(piece[`h${n}`]),
     minute: Number(piece[`m${n}`] ?? 0),
@@ -206,26 +206,55 @@ function readTimes(piece, usualTime) {
     return { start: toTime(exact(first)), end: toTime(exact(last)) };
   }
 
+  if (!isExact(first) && !isExact(last)) {
+    if (!half) {
+      const show = ({ hour, minute }) => `${hour}:${String(minute).padStart(2, "0")}`;
+      return { unclear: true, hour: first.hour, startText: show(first), text: `${show(first)}-${show(last)}` };
+    }
+    first.half = half[0];
+  }
+
   let start;
-  let guessed = null;
   if (isExact(first)) {
     start = exact(first);
-  } else if (isExact(last)) { // "5-10pm": the start within 12 hours before the end
+  } else { // "5-10pm": the start within 12 hours before the end
     const end = exact(last);
     start = [exact(first) % HALF_DAY, (exact(first) % HALF_DAY) + HALF_DAY]
       .find((t) => t !== end && (end - t + MINUTES_PER_DAY) % MINUTES_PER_DAY <= HALF_DAY);
-  } else if (usualTime === "evening" && first.hour < 12) {
-    start = exact(first) + HALF_DAY;
-    guessed = usualTime;
-  } else if (usualTime === "day") {
-    start = exact(first) + (first.hour < 5 ? HALF_DAY : 0);
-    guessed = usualTime;
-  } else {
-    return { unclear: true };
   }
   const end = isExact(last) ? exact(last) : firstAfter(last, start);
   if (start === undefined || end === undefined) return null;
-  return { start: toTime(start), end: toTime(end), guessed };
+  return { start: toTime(start), end: toTime(end) };
+}
+
+// Learns AM or PM for a start hour, such as 6, from the saved shifts at the same
+// workplace. Returns { half, from }, or null if the app has no idea.
+// from is "hour" (same start hour), "shifts" (other shifts) or "usual".
+function learnHalf(hour, savedShifts, usualTime) {
+  const halfOf = (shift) => (shift.rosteredStart < "12:00" ? "am" : "pm");
+  const clockHour = (shift) => Math.floor(toMinutes(shift.rosteredStart) / 60) % 12;
+  const when = (shift) => `${shift.date} ${shift.rosteredStart}`;
+
+  const latest = savedShifts
+    .filter((shift) => clockHour(shift) === hour % 12)
+    .sort((a, b) => (when(a) < when(b) ? 1 : -1))
+    .slice(0, 5);
+  if (latest.length > 0) {
+    const pm = latest.filter((shift) => halfOf(shift) === "pm").length;
+    const am = latest.length - pm;
+    return { half: am === pm ? halfOf(latest[0]) : pm > am ? "pm" : "am", from: "hour" };
+  }
+
+  const isOneToNine = (number) => number >= 1 && number <= 9;
+  if (isOneToNine(hour)) {
+    const halves = new Set(savedShifts.filter((shift) => isOneToNine(clockHour(shift))).map(halfOf));
+    if (halves.size === 1) return { half: [...halves][0], from: "shifts" };
+    if (halves.size === 2) return null; // they differ, so ask
+  }
+
+  if (usualTime === "evening" && hour < 12) return { half: "pm", from: "usual" };
+  if (usualTime === "day") return { half: hour < 5 || hour === 12 ? "pm" : "am", from: "usual" };
+  return null;
 }
 
 // ---------- Step 3: put the pieces together ----------
@@ -235,8 +264,11 @@ function readTimes(piece, usualTime) {
 //           notes, warnings, text }]
 //   Date, start and end are inside item.shift. They are "" if they are unclear.
 //   minutes are the hours in the message.
+//   noAmPm is { piece, hour, startText, text } if the times have no am or pm.
+//   guess is { half, from } if they were read as "am" or "pm", see learnHalf.
+// savedShifts are the saved shifts at the same workplace.
 // unread: [{ text, reason }], so nothing is dropped silently.
-function parseRoster(rawText, today, usualTime = null) {
+function parseRoster(rawText, today, usualTime = null, savedShifts = []) {
   const text = cleanText(rawText);
   const found = [];
   const unread = [];
@@ -324,7 +356,7 @@ function parseRoster(rawText, today, usualTime = null) {
       const isAfterDay = ["date", "weekday", "times"].includes(previous?.type) && /^[\s,:;()*&-]*$/.test(gap);
       if (isPlain && !isAfterDay) continue;
 
-      const times = readTimes(piece, usualTime);
+      const times = readTimes(piece);
       if (!times) {
         unread.push({ text: piece.text, reason: "These times could not be read." });
         if (date) date.used = true;
@@ -338,14 +370,16 @@ function parseRoster(rawText, today, usualTime = null) {
           shift: { date: date.value, rosteredStart: times.start ?? "", rosteredEnd: times.end ?? "" },
           weekday: weekday && weekdayNumber(weekday),
           minutes: null, notes: [], warnings: date.warning ? [date.warning] : [],
-          guessed: times.guessed ?? null,
-          noAmPm: times.unclear || times.guessed ? piece : null, // to read it again later
+          noAmPm: times.unclear ? { ...times, piece } : null,
+          guess: null,
           text: `${date.piece.text}, ${piece.text}`,
         };
         if (date.piece.monthNumber) {
           item.notes.push(`Read as ${formatDay(date.value, { day: "numeric", month: "long" })}`);
         }
         if (timeWithoutDate) item.warnings.push("A time before this one has no date. Check that this date and time belong together.");
+        const learned = item.noAmPm && learnHalf(times.hour, savedShifts, usualTime);
+        if (learned) setHalf(item, learned.half, learned.from);
         found.push(item);
       }
     }
@@ -373,13 +407,13 @@ function findInRange(range, day) {
   };
 }
 
-// Reads the times again as "day" or "evening", if the message has no am or pm.
-function readAs(item, usualTime) {
-  if (!item.noAmPm) return;
-  const times = readTimes(item.noAmPm, usualTime);
-  item.shift.rosteredStart = times.start ?? "";
-  item.shift.rosteredEnd = times.end ?? "";
-  item.guessed = times.guessed ?? null;
+// Reads the start of an item without am/pm as "am" or "pm".
+// from is "user" (this shift), "all" (one tap for all shifts), or see learnHalf.
+function setHalf(item, half, from) {
+  const { start, end } = readTimes(item.noAmPm.piece, half);
+  item.shift.rosteredStart = start;
+  item.shift.rosteredEnd = end;
+  item.guess = { half, from };
 }
 
 // Unclear dates or times are never the same, because we do not know them.
@@ -405,8 +439,7 @@ function tidyFound(found) {
       twin[field] = [...new Set([...twin[field], ...item[field]])];
     }
     twin.minutes ??= item.minutes;
-    twin.guessed &&= item.guessed; // one message with am/pm is enough
-    twin.noAmPm &&= item.noAmPm;
+    if (!item.noAmPm) twin.noAmPm = twin.guess = null; // one message with am/pm is enough
   }
   return result;
 }
@@ -424,7 +457,6 @@ function breakFromMessage(item) {
 
 // Compares one item with the saved shifts and with all items in the paste.
 // item.shift is a full shift here, with workplaceId and breakMinutes.
-// item.guessed is null once the user has chosen the times.
 // item.action is "add", the id of the saved shift to replace, or "".
 function checkFound(item, items, savedShifts, workplaces) {
   const { shift } = item;
@@ -435,10 +467,8 @@ function checkFound(item, items, savedShifts, workplaces) {
   const isSaved = sameDay.some((saved) => sameTimes(saved, shift));
   const notes = [...item.notes];
   const warnings = [...item.warnings];
+  let accepted = 0; // warnings to show without removing the tick
   const hasTimes = shift.rosteredStart && shift.rosteredEnd;
-  if (item.noAmPm && !hasTimes) {
-    notes.push(`The message says "${item.noAmPm.text}" without am or pm.`);
-  }
   if (items.some((other) => other.kind === "removed" && sameTimes(other.shift, shift))) {
     warnings.push("The paste also lists this shift as removed.");
   }
@@ -450,12 +480,21 @@ function checkFound(item, items, savedShifts, workplaces) {
       warnings.push(`${date} is a ${weekdayName(real)}, but the message says ${weekdayName(item.weekday)}.`);
     }
   }
-  if (item.guessed) {
-    notes.push(`No am or pm in the message. Read as ${item.guessed}.`);
+  if (item.noAmPm && !item.guess) notes.push("No am or pm in the message. Choose AM or PM.");
+  if (item.guess) {
+    const { half, from } = item.guess;
+    if (from === "hour" || from === "shifts") {
+      notes.push(`${half.toUpperCase()}, like your other shifts here`);
+    } else if (from === "usual") {
+      const { usualTime } = workplaces.find(({ id }) => id === shift.workplaceId);
+      notes.push(`No am or pm in the message. Read as ${usualTime}.`);
+    }
     const { rosteredStart: start, rosteredEnd: end } = shift;
     const endsAfterMidnight = endsNextDay(start, end) && end !== "00:00";
-    if (item.guessed === "evening" && (start >= "22:00" || endsAfterMidnight)) {
-      warnings.push("This is very late for a guess. Check if it is am or pm.");
+    const isSure = from === "hour" || from === "user";
+    if (half === "pm" && !isSure && (start >= "22:00" || endsAfterMidnight)) {
+      warnings.push(`This is very late for a ${from === "all" ? "shift" : "guess"}. Check if it is am or pm.`);
+      if (from === "all") accepted += 1; // the user tapped PM, so it stays ticked
     }
   }
   if (hasTimes) {
@@ -486,6 +525,6 @@ function checkFound(item, items, savedShifts, workplaces) {
   return {
     errors, notes, warnings, isSaved, replaced, canTick,
     sameDay: isSaved ? [] : sameDay,
-    isClean: canTick && warnings.length === 0, // ticked without asking
+    isClean: canTick && warnings.length === accepted, // ticked without asking
   };
 }
