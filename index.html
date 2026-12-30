@@ -44,6 +44,11 @@
     </section>
   </main>
 
+  <div id="message" hidden>
+    <p id="message-text" role="status"></p>
+    <button type="button" id="message-close">Close</button>
+  </div>
+
   <dialog id="workplace-dialog" aria-labelledby="workplace-dialog-title">
     <form id="workplace-form" novalidate>
       <h2 id="workplace-dialog-title"></h2>
@@ -141,6 +146,7 @@
     <form id="review-form" novalidate hidden>
       <h2 id="review-title" tabindex="-1"></h2>
       <p id="review-empty">No shifts to add were found in this message. You can add the shift yourself.</p>
+      <div id="review-usual" class="card" hidden></div>
       <div id="review-list"></div>
       <p id="review-total" role="status"></p>
       <ul class="error" role="alert" hidden></ul>

@@ -187,19 +187,19 @@
     const SUN10 = "2027-01-10";
     // Reads a message like the review does. Returns short text for each item:
     // [x] is ticked, [ ] is not ticked, "open" and "removed" are never added.
-    const review = (message, { day = SUN10, usual = "evening", savedShifts = [], usualBreak = 0 } = {}) => {
+    const review = (message, { day = SUN10, usual = "evening", answer = null, savedShifts = [], usualBreak = 0 } = {}) => {
       const { found, unread } = parseRoster(message, day, usual);
       for (const item of found) {
+        if (answer) readAs(item, answer); // the user taps Day or Evening
         item.action = "";
         item.shift = { ...item.shift, workplaceId: "w1", breakMinutes: breakFromMessage(item) ?? usualBreak };
       }
-      const mine = found.filter((item) => item.kind === "shift");
       let minutes = 0;
       const lines = found.map((item) => {
         const { date, rosteredStart, rosteredEnd } = item.shift;
         const when = `${date} ${rosteredStart}-${rosteredEnd}`;
         if (item.kind !== "shift") return `${item.kind} ${when}`;
-        const result = checkFound(item, mine, savedShifts, [cafe]);
+        const result = checkFound(item, found, savedShifts, [cafe]);
         if (result.isClean) minutes += countedMinutes(item.shift);
         return `[${result.isClean ? "x" : " "}] ${when}` +
           [...result.notes, ...result.warnings, ...(result.isSaved ? ["Already added"] : [])]
@@ -300,7 +300,22 @@
       [`[x] 2027-01-16 18:00-21:00${EVENING}`, "3 hours"]);
     check("Not a real date", review("Fri 31/2 5pm-10pm"), ["unread Fri 31/2", "unread 5pm-10pm", "0 hours"]);
     check("No usual time: the user chooses", review(M1, { usual: null }),
-      ['[ ] 2027-01-15 - | The message says "6:30-9:30" without am or pm. Choose the times.', "0 hours"]);
+      ['[ ] 2027-01-15 - | The message says "6:30-9:30" without am or pm.', "0 hours"]);
+    check("Answer evening fills in all shifts", review(M15, { usual: null, answer: "evening" }), R15);
+    check("Switch from evening to day", review("Fri 15 Jan 6:00-9:00", { answer: "day" }),
+      ["[x] 2027-01-15 06:00-09:00 | No am or pm in the message. Read as day.", "3 hours"]);
+    check("Answer evening keeps the late warning", review("Sat 16 Jan 11-3", { usual: null, answer: "evening" }),
+      [`[ ] 2027-01-16 23:00-03:00${EVENING}${LATE}`, "0 hours"]);
+    check("Am/pm and 24-hour times never need an answer",
+      parseRoster("Fri 15 Jan 5pm-10pm, Sat 16 Jan 17:00-22:00, Sun 17 Jan 5-10pm", SUN10).found
+        .map((item) => item.noAmPm), [null, null, null]);
+    check("The same message twice without am/pm is one shift",
+      review(`${M1}\n${M1}`, { usual: null, answer: "evening" }), [`[x] 2027-01-15 18:30-21:30${EVENING}`, "3 hours"]);
+    check("Removed shift without am/pm is not ticked after the answer",
+      review("Your shifts\nFri 15 Jan 6:00-9:00\nRemoved shifts\nFri 15 Jan 6:00-9:00", { usual: null, answer: "evening" }), [
+        `[ ] 2027-01-15 18:00-21:00${EVENING} | The paste also lists this shift as removed.`,
+        "removed 2027-01-15 18:00-21:00", "0 hours",
+      ]);
     check("Usual time is day", review("Fri 15 Jan 9-5", { usual: "day" }), ["[x] 2027-01-15 09:00-17:00 | No am or pm in the message. Read as day.", "8 hours"]);
     check("24-hour times", review("Fri 15 Jan 0600-1400, Sat 16 Jan 9:00-17:00"),
       ["[x] 2027-01-15 06:00-14:00", "[x] 2027-01-16 09:00-17:00", "16 hours"]);

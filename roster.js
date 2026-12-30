@@ -339,12 +339,12 @@ function parseRoster(rawText, today, usualTime = null) {
           weekday: weekday && weekdayNumber(weekday),
           minutes: null, notes: [], warnings: date.warning ? [date.warning] : [],
           guessed: times.guessed ?? null,
+          noAmPm: times.unclear || times.guessed ? piece : null, // to read it again later
           text: `${date.piece.text}, ${piece.text}`,
         };
         if (date.piece.monthNumber) {
           item.notes.push(`Read as ${formatDay(date.value, { day: "numeric", month: "long" })}`);
         }
-        if (times.unclear) item.notes.push(`The message says "${piece.text}" without am or pm. Choose the times.`);
         if (timeWithoutDate) item.warnings.push("A time before this one has no date. Check that this date and time belong together.");
         found.push(item);
       }
@@ -373,16 +373,30 @@ function findInRange(range, day) {
   };
 }
 
+// Reads the times again as "day" or "evening", if the message has no am or pm.
+function readAs(item, usualTime) {
+  if (!item.noAmPm) return;
+  const times = readTimes(item.noAmPm, usualTime);
+  item.shift.rosteredStart = times.start ?? "";
+  item.shift.rosteredEnd = times.end ?? "";
+  item.guessed = times.guessed ?? null;
+}
+
 // Unclear dates or times are never the same, because we do not know them.
 const sameTimes = (a, b) =>
   Boolean(a.date && a.rosteredStart) &&
   a.date === b.date && a.rosteredStart === b.rosteredStart && a.rosteredEnd === b.rosteredEnd;
 
-// Shows a shift once if the paste has it twice, and warns if it is also removed.
+// Shows a shift once if the paste has it twice.
 function tidyFound(found) {
   const result = [];
+  const isTwin = (a, b) =>
+    a.kind === b.kind &&
+    (sameTimes(a.shift, b.shift) ||
+      // Both without am/pm, but the text is the same.
+      Boolean(a.shift.date && a.shift.date === b.shift.date && a.noAmPm && a.noAmPm.text === b.noAmPm?.text));
   for (const item of found) {
-    const twin = result.find((other) => other.kind === item.kind && sameTimes(other.shift, item.shift));
+    const twin = result.find((other) => isTwin(other, item));
     if (!twin) {
       result.push(item);
       continue;
@@ -392,10 +406,7 @@ function tidyFound(found) {
     }
     twin.minutes ??= item.minutes;
     twin.guessed &&= item.guessed; // one message with am/pm is enough
-  }
-  for (const item of result) {
-    const isRemoved = result.some((other) => other.kind === "removed" && sameTimes(other.shift, item.shift));
-    if (item.kind === "shift" && isRemoved) item.warnings.push("The paste also lists this shift as removed.");
+    twin.noAmPm &&= item.noAmPm;
   }
   return result;
 }
@@ -411,7 +422,7 @@ function breakFromMessage(item) {
   return difference >= 0 && difference <= 60 ? difference : null;
 }
 
-// Compares one item with the saved shifts and with the rest of the paste.
+// Compares one item with the saved shifts and with all items in the paste.
 // item.shift is a full shift here, with workplaceId and breakMinutes.
 // item.guessed is null once the user has chosen the times.
 // item.action is "add", the id of the saved shift to replace, or "".
@@ -425,6 +436,12 @@ function checkFound(item, items, savedShifts, workplaces) {
   const notes = [...item.notes];
   const warnings = [...item.warnings];
   const hasTimes = shift.rosteredStart && shift.rosteredEnd;
+  if (item.noAmPm && !hasTimes) {
+    notes.push(`The message says "${item.noAmPm.text}" without am or pm.`);
+  }
+  if (items.some((other) => other.kind === "removed" && sameTimes(other.shift, shift))) {
+    warnings.push("The paste also lists this shift as removed.");
+  }
 
   if (item.weekday !== null && shift.date && !errors.includes("Enter a full, real date.")) {
     const real = new Date(`${shift.date}T12:00`).getDay();
