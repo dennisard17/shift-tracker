@@ -95,68 +95,129 @@ function actions(label, onEdit, onDelete) {
 const DAY_NAMES = { weekday: "Weekday", saturday: "Saturday", sunday: "Sunday" };
 const formatRate = (rate) => formatMoney(rate, 4);
 
-function formatDate(date) {
-  return new Date(`${date}T12:00`).toLocaleDateString("en-GB", {
-    weekday: "short", day: "numeric", month: "short", year: "numeric",
-  });
-}
+const formatDate = (date) =>
+  formatDay(date, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+const formatShortDate = (date) =>
+  formatDay(date, { weekday: "short", day: "numeric", month: "short" });
 
 function formatTimes(start, end) {
   return `${start}-${end}${endsNextDay(start, end) ? " (ends next day)" : ""}`;
 }
 
+let shownState = ""; // what the page showed last, see refreshIfOutdated
+
 function render() {
-  renderTotal();
-  renderShifts();
+  const groups = groupShifts(data.shifts, todayText());
+  renderSummary(groups.thisWeek);
+  renderShifts(groups);
   renderWorkplaces();
+  shownState = currentState();
 }
 
-function renderTotal() {
-  const total = addUp(data.shifts);
-  byId("total").hidden = data.shifts.length === 0;
-  byId("total-pay").textContent = formatMoney(total.cents / 100);
-  byId("total-hours").textContent =
-    `All shifts: ${formatHours(total.minutes)}` +
-    (total.includesPlanned ? ", includes planned shifts" : "");
+// Changes when a new day starts or when a planned shift finishes.
+function currentState() {
+  return `${todayText()} ${data.shifts.filter((shift) => isPlanned(shift)).length}`;
 }
 
-function renderShifts() {
+function refreshIfOutdated() {
+  if (!document.hidden && currentState() !== shownState) render();
+}
+
+function renderSummary(thisWeek) {
+  const total = addUp(thisWeek.shifts);
+  byId("summary-hours").textContent = formatHours(total.minutes);
+  byId("summary-pay").textContent = formatMoney(total.cents / 100);
+  byId("summary-planned").hidden = !total.includesPlanned;
+}
+
+function renderShifts({ thisWeek, upcoming, past }) {
   const list = byId("shift-list");
-  list.replaceChildren();
-  if (data.shifts.length === 0) {
+  // Remember what is open, because the whole list is built again.
+  const wasOpen = new Map(
+    [...list.querySelectorAll("details")].map((group) => [group.dataset.key, group.open])
+  );
+  list.replaceChildren(weekGroup("this-week", thisWeek, "This week"));
+  if (thisWeek.shifts.length === 0) {
     const text = data.workplaces.length === 0
       ? "Add a workplace first, then add your shifts."
-      : "No shifts yet.";
-    list.append(element("p", text, "hint"));
-    return;
+      : "No shifts this week.";
+    list.querySelector("details").append(element("p", text, "hint"));
   }
 
-  const sorted = [...data.shifts].sort((a, b) =>
-    `${a.date} ${a.rosteredStart}`.localeCompare(`${b.date} ${b.rosteredStart}`)
-  );
-  let lastDate = "";
-  for (const shift of sorted) {
-    if (shift.date !== lastDate) list.append(element("h3", formatDate(shift.date)));
-    lastDate = shift.date;
-    list.append(shiftCard(shift));
+  if (upcoming.length > 0) list.append(element("h3", "Upcoming weeks"));
+  for (const week of upcoming) list.append(weekGroup("upcoming", week));
+
+  if (past.length > 0) list.append(element("h3", "Past weeks"));
+  for (const { month, weeks } of past) {
+    const group = shiftGroup(`month-${month}`, formatMonth(month), weeks.flatMap((week) => week.shifts));
+    group.append(...weeks.map((week) => weekGroup("past", week)));
+    list.append(group);
   }
+
+  for (const group of list.querySelectorAll("details")) {
+    const openAtFirst = /^(this-week|upcoming)/.test(group.dataset.key);
+    group.open = wasOpen.get(group.dataset.key) ?? openAtFirst;
+  }
+}
+
+// <details> opens and closes by itself, also by keyboard and screen reader.
+function foldable(key, className, ...summaryParts) {
+  const details = element("details", "", className);
+  const summary = element("summary");
+  details.dataset.key = key;
+  summary.append(...summaryParts);
+  details.append(summary);
+  return details;
+}
+
+// A group with its title and totals, which also show when it is closed.
+function shiftGroup(key, title, shifts) {
+  const total = addUp(shifts);
+  const text = `${formatHours(total.minutes)}, ${formatMoney(total.cents / 100)}` +
+    (total.includesPlanned ? ", includes planned shifts" : "");
+  return foldable(key, "group", element("strong", title), element("span", text, "totals"));
+}
+
+function weekGroup(section, week, name = "") {
+  const title = (name ? `${name}, ` : "") + formatWeek(week.monday);
+  const group = shiftGroup(`${section}-${week.monday}`, title, week.shifts);
+  group.append(...week.shifts.map(shiftCard));
+  return group;
 }
 
 function shiftCard(shift) {
   const name = findWorkplace(shift.workplaceId)?.name ?? "Unknown workplace";
-  const card = element("article", "", "card");
-  const head = element("div", "", "card-head");
-  head.append(element("strong", name), element("strong", formatHours(countedMinutes(shift)), "hours"));
+  const { rosteredStart: start, rosteredEnd: end } = shift;
+  const top = element("span", "", "row");
+  top.append(element("strong", name), element("strong", formatHours(countedMinutes(shift)), "amount"));
+  const bottom = element("span", "", "row");
+  bottom.append(
+    element("span", `${formatShortDate(shift.date)}, ${start}-${end}`),
+    element("span", formatMoney(payCents(shift) / 100), "amount")
+  );
+  const card = foldable(`shift-${shift.id}`, "card shift", top, bottom);
+  if (endsNextDay(start, end)) card.append(element("p", "Ends the next day"));
   card.append(
-    head,
-    element("p", `Time: ${formatTimes(shift.rosteredStart, shift.rosteredEnd)}`),
     element("p", `Unpaid break: ${shift.breakMinutes} min`),
     element("p", `${DAY_NAMES[dayType(shift.date)]} rate: ${formatRate(shift.rate)} per hour`),
-    element("p", `Estimated pay before tax: ${formatMoney(payCents(shift) / 100)}`),
     actions(`shift at ${name} on ${formatDate(shift.date)}`,
       () => openShiftForm(shift.id), () => deleteShift(shift.id))
   );
   return card;
+}
+
+// Opens the groups around a shift or week and moves the focus there.
+// Saving builds the list again, so without this the keyboard position is lost.
+function showGroup(key) {
+  const target = [...document.querySelectorAll("#shift-list details")]
+    .find((group) => group.dataset.key === key);
+  if (!target) return false;
+  for (let group = target.parentElement.closest("details"); group;
+    group = group.parentElement.closest("details")) {
+    group.open = true;
+  }
+  target.querySelector("summary").focus();
+  return true;
 }
 
 function renderWorkplaces() {
@@ -169,6 +230,7 @@ function renderWorkplaces() {
   const sorted = [...data.workplaces].sort((a, b) => a.name.localeCompare(b.name));
   for (const workplace of sorted) {
     const card = element("article", "", "card");
+    card.dataset.id = workplace.id;
     card.append(element("strong", workplace.name));
     for (const type of DAY_TYPES) {
       const note = workplace[`${type}Rate`] === null ? " (same as weekday)" : "";
@@ -223,25 +285,53 @@ function readField(field) {
   return field.validity.badInput ? "invalid" : field.value.trim();
 }
 
+// A time has two dropdowns. Its error is shown on the hour.
+function findField(form, name) {
+  return form.elements[name] ?? form.elements[`${name}Hour`];
+}
+
 function showErrors(form, errors) {
   const list = form.querySelector("ul.error");
   list.replaceChildren(...errors.map((error) => element("li", error.message)));
   list.hidden = errors.length === 0;
   for (const field of form.elements) field.removeAttribute("aria-invalid");
-  // A time has two dropdowns. Its error is shown on the hour.
-  const findField = ({ field }) => form.elements[field] ?? form.elements[`${field}Hour`];
-  for (const error of errors) findField(error).setAttribute("aria-invalid", "true");
-  if (errors.length > 0) findField(errors[0]).focus();
+  for (const error of errors) findField(form, error.field).setAttribute("aria-invalid", "true");
 }
 
+// Checks the form on Save. After that, each error disappears as soon as its
+// field is fixed. New errors wait for the next Save, so typing is not disturbed.
+// Returns a function that checks the form and tells if it is fine.
+function setUpErrors(form, findErrors) {
+  let shown = [];
+  const show = (errors) => {
+    shown = errors;
+    showErrors(form, errors);
+  };
+  form.addEventListener("reset", () => show([]));
+  form.addEventListener("input", () => {
+    if (shown.length === 0) return;
+    const fields = shown.map((error) => error.field);
+    const left = findErrors().filter((error) => fields.includes(error.field));
+    // Only update on a change, so screen readers do not repeat the messages.
+    if (JSON.stringify(left) !== JSON.stringify(shown)) show(left);
+  });
+  return () => {
+    show(findErrors());
+    if (shown.length > 0) findField(form, shown[0].field).focus();
+    return shown.length === 0;
+  };
+}
+
+// Returns true if the data was saved.
 function saveFromForm(form, newData) {
   if (saveData(newData)) {
     form.closest("dialog").close();
-    return;
+    return true;
   }
   const list = form.querySelector("ul.error");
   list.replaceChildren(element("li", byId("storage-error").textContent));
   list.hidden = false;
+  return false;
 }
 
 for (const button of document.querySelectorAll("[data-close]")) {
@@ -254,8 +344,7 @@ function openWorkplaceForm(id = null) {
   const form = byId("workplace-form");
   const workplace = findWorkplace(id);
   editingId = id;
-  form.reset();
-  showErrors(form, []);
+  form.reset(); // also clears old error messages
   byId("workplace-dialog-title").textContent = workplace ? "Edit workplace" : "Add workplace";
   if (workplace) {
     form.elements.name.value = workplace.name;
@@ -267,15 +356,23 @@ function openWorkplaceForm(id = null) {
 
 byId("add-workplace").addEventListener("click", () => openWorkplaceForm());
 
+function readWorkplaceForm() {
+  const { elements } = byId("workplace-form");
+  const input = { name: readField(elements.name) };
+  for (const type of DAY_TYPES) input[`${type}Rate`] = readField(elements[`${type}Rate`]);
+  return input;
+}
+
+const workplaceFormIsFine = setUpErrors(byId("workplace-form"), () =>
+  checkWorkplace(readWorkplaceForm(), data.workplaces, editingId)
+);
+
 byId("workplace-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.target;
-  const input = { name: readField(form.elements.name) };
-  for (const type of DAY_TYPES) input[`${type}Rate`] = readField(form.elements[`${type}Rate`]);
-  const errors = checkWorkplace(input, data.workplaces, editingId);
-  showErrors(form, errors);
-  if (errors.length > 0) return;
+  if (!workplaceFormIsFine()) return;
 
+  const input = readWorkplaceForm();
   const old = findWorkplace(editingId);
   const workplace = { id: editingId ?? newId(), name: input.name };
   for (const type of DAY_TYPES) {
@@ -300,12 +397,19 @@ byId("workplace-form").addEventListener("submit", async (event) => {
     const includePast = byId("rate-all").checked;
     shifts = applyRateChanges(shifts, workplace.id, changes, includePast, todayText());
   }
-  saveFromForm(form, {
+  const saved = saveFromForm(form, {
     ...data,
     workplaces: addOrReplace(data.workplaces, workplace),
     shifts,
   });
+  if (saved) focusWorkplace(workplace.id);
 });
+
+// Moves the focus to the workplace's Edit button, or to "Add workplace".
+function focusWorkplace(id) {
+  const card = [...byId("workplace-list").children].find((node) => node.dataset.id === id);
+  (card?.querySelector("button") ?? byId("add-workplace")).focus();
+}
 
 async function deleteWorkplace(id) {
   const { name } = findWorkplace(id);
@@ -325,9 +429,9 @@ async function deleteWorkplace(id) {
     yes: "Delete",
     no: "Keep",
   });
-  if (confirmed) {
-    saveData({ ...data, workplaces: data.workplaces.filter((workplace) => workplace.id !== id) });
-  }
+  if (!confirmed) return;
+  const workplaces = data.workplaces.filter((workplace) => workplace.id !== id);
+  if (saveData({ ...data, workplaces })) focusWorkplace(id);
 }
 
 // ---------- Shifts ----------
@@ -361,8 +465,7 @@ function openShiftForm(id = null) {
   const form = byId("shift-form");
   const shift = findShift(id);
   editingId = id;
-  form.reset();
-  showErrors(form, []);
+  form.reset(); // also clears old error messages
   byId("shift-dialog-title").textContent = shift ? "Edit shift" : "Add shift";
 
   const options = data.workplaces.map((workplace) => new Option(workplace.name, workplace.id));
@@ -377,16 +480,24 @@ function openShiftForm(id = null) {
 
 byId("add-shift").addEventListener("click", () => openShiftForm());
 
-byId("shift-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const form = event.target;
+function readShiftForm() {
+  const form = byId("shift-form");
   const input = {};
   for (const field of SHIFT_FIELDS) input[field] = readField(form.elements[field]);
   for (const field of TIME_FIELDS) input[field] = readTime(form, field);
-  const errors = checkShift(input, data.workplaces);
-  showErrors(form, errors);
-  if (errors.length > 0) return;
+  return input;
+}
 
+const shiftFormIsFine = setUpErrors(byId("shift-form"), () =>
+  checkShift(readShiftForm(), data.workplaces)
+);
+
+byId("shift-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  if (!shiftFormIsFine()) return;
+
+  const input = readShiftForm();
   const old = findShift(editingId);
   // Start from the old shift, so saved data we do not show (old actual times) is kept.
   const shift = {
@@ -403,7 +514,9 @@ byId("shift-form").addEventListener("submit", async (event) => {
     if (!confirmed) return;
   }
   shift.rate = rateForShift(shift, old, findWorkplace(shift.workplaceId), todayText());
-  saveFromForm(form, { ...data, shifts: addOrReplace(data.shifts, shift) });
+  if (saveFromForm(form, { ...data, shifts: addOrReplace(data.shifts, shift) })) {
+    showGroup(`shift-${shift.id}`);
+  }
 });
 
 async function deleteShift(id) {
@@ -416,8 +529,15 @@ async function deleteShift(id) {
     yes: "Delete",
     no: "Keep",
   });
-  if (confirmed) {
-    saveData({ ...data, shifts: data.shifts.filter((other) => other.id !== id) });
+  if (!confirmed) return;
+  // The groups around the shift, from inside to outside. If this was the last
+  // shift of the week, the week is gone too, so the focus goes to the month.
+  const groups = [...document.querySelectorAll("#shift-list .group")]
+    .filter((group) => group.querySelector(`[data-key="shift-${id}"]`))
+    .map((group) => group.dataset.key)
+    .reverse();
+  if (saveData({ ...data, shifts: data.shifts.filter((other) => other.id !== id) })) {
+    if (!groups.some(showGroup)) document.querySelector("#shift-list summary").focus();
   }
 }
 
@@ -429,10 +549,10 @@ window.addEventListener("storage", (event) => {
   if (event.key === STORAGE_KEY || event.key === null) location.reload();
 });
 
-// A planned shift may have finished while the page was in the background.
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) render();
-});
+// A new week may have started, or a planned shift may have finished, while the
+// user was away.
+document.addEventListener("visibilitychange", refreshIfOutdated);
+window.addEventListener("focus", refreshIfOutdated);
 
 loadData();
 render();

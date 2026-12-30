@@ -90,6 +90,52 @@
     check("Total of finished shifts has no planned shifts",
       addUp(three, at("2027-01-11T09:00")).includesPlanned, false);
 
+    // Weeks and months
+    check("Monday of a Wednesday", mondayOf("2027-01-20"), "2027-01-18");
+    check("A Monday is its own Monday", mondayOf("2027-01-18"), "2027-01-18");
+    check("Sunday belongs to the week before", mondayOf("2027-01-24"), "2027-01-18");
+    check("Week title", formatWeek("2027-01-18"), "18 - 24 Jan 2027");
+    check("Week title over two months", formatWeek("2027-03-29"), "29 Mar - 4 Apr 2027");
+    check("Week title over two years", formatWeek("2026-12-28"), "28 Dec 2026 - 3 Jan 2027");
+    check("Month title", formatMonth("2027-01"), "January 2027");
+
+    const six = ["2027-01-25", "2026-12-30", "2027-01-24", "2027-01-02", "2027-01-20", "2027-01-12"]
+      .map((date) => ({ ...shift({ date }), rate: 30 }));
+    // Shows the groups as short text: dates, hours and dollars.
+    const describe = (shifts) => {
+      const { minutes, cents } = addUp(shifts);
+      return `${shifts.map((s) => s.date.slice(5)).join(" ")} = ${minutes / 60}h $${cents / 100}`;
+    };
+    const describeAll = (shifts, day) => {
+      const { thisWeek, upcoming, past } = groupShifts(shifts, day);
+      return [
+        `this ${describe(thisWeek.shifts)}`,
+        ...upcoming.map((week) => `next ${describe(week.shifts)}`),
+        ...past.flatMap(({ month, weeks }) => [
+          `${month} ${describe(weeks.flatMap((week) => week.shifts))}`,
+          ...weeks.map((week) => `week ${week.monday} ${describe(week.shifts)}`),
+        ]),
+      ];
+    };
+    check("Groups on Wed 20 Jan 2027", describeAll(six, "2027-01-20"), [
+      "this 01-20 01-24 = 10h $300",
+      "next 01-25 = 5h $150",
+      "2027-01 01-12 = 5h $150",
+      "week 2027-01-11 01-12 = 5h $150",
+      "2026-12 12-30 01-02 = 10h $300",
+      "week 2026-12-28 12-30 01-02 = 10h $300",
+    ]);
+    check("Groups on Mon 25 Jan 2027", describeAll(six, "2027-01-25"), [
+      "this 01-25 = 5h $150",
+      "2027-01 01-20 01-24 01-12 = 15h $450",
+      "week 2027-01-18 01-20 01-24 = 10h $300",
+      "week 2027-01-11 01-12 = 5h $150",
+      "2026-12 12-30 01-02 = 10h $300",
+      "week 2026-12-28 12-30 01-02 = 10h $300",
+    ]);
+    check("This week is there without shifts", groupShifts([], "2027-01-20"),
+      { thisWeek: { monday: "2027-01-18", shifts: [] }, upcoming: [], past: [] });
+
     // Rates on saved shifts
     const past = { ...shift(), rate: 25 };
     check("Editing a past shift keeps its rate", rateForShift(past, past, cafe, today), 25);

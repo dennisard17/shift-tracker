@@ -76,6 +76,68 @@ function isPlanned(shift, now = new Date()) {
   return end > now;
 }
 
+// "2027-01-20" and 3 -> "2027-01-23"
+function addDays(date, days) {
+  const result = new Date(`${date}T12:00`);
+  result.setDate(result.getDate() + days);
+  return todayText(result);
+}
+
+// The Monday of the week a date is in. Weeks run Monday to Sunday.
+function mondayOf(date) {
+  const day = new Date(`${date}T12:00`).getDay(); // Sunday is 0
+  return addDays(date, day === 0 ? -6 : 1 - day);
+}
+
+function formatDay(date, options) {
+  return new Date(`${date}T12:00`).toLocaleDateString("en-GB", options);
+}
+
+// "2027-01-18" -> "18 - 24 Jan 2027". Month and year show twice if they differ.
+function formatWeek(monday) {
+  const sunday = addDays(monday, 6);
+  const start = { day: "numeric" };
+  if (monday.slice(0, 7) !== sunday.slice(0, 7)) start.month = "short";
+  if (monday.slice(0, 4) !== sunday.slice(0, 4)) start.year = "numeric";
+  const end = { day: "numeric", month: "short", year: "numeric" };
+  return `${formatDay(monday, start)} - ${formatDay(sunday, end)}`;
+}
+
+// "2027-01" -> "January 2027"
+function formatMonth(month) {
+  return formatDay(`${month}-01`, { month: "long", year: "numeric" });
+}
+
+// ---------- Weeks and months ----------
+
+// Puts every shift in exactly one week: this week, an upcoming week or a past
+// week. Past weeks are grouped by the month of their Monday.
+function groupShifts(shifts, today) {
+  const sorted = [...shifts].sort((a, b) =>
+    `${a.date} ${a.rosteredStart}`.localeCompare(`${b.date} ${b.rosteredStart}`)
+  );
+  const weeks = new Map(); // Monday -> week, from oldest to newest
+  for (const shift of sorted) {
+    const monday = mondayOf(shift.date);
+    if (!weeks.has(monday)) weeks.set(monday, { monday, shifts: [] });
+    weeks.get(monday).shifts.push(shift);
+  }
+
+  const thisMonday = mondayOf(today);
+  const all = [...weeks.values()];
+  const months = new Map(); // "2027-01" -> month, from newest to oldest
+  for (const week of all.filter(({ monday }) => monday < thisMonday).reverse()) {
+    const month = week.monday.slice(0, 7);
+    if (!months.has(month)) months.set(month, { month, weeks: [] });
+    months.get(month).weeks.push(week);
+  }
+  return {
+    thisWeek: weeks.get(thisMonday) ?? { monday: thisMonday, shifts: [] },
+    upcoming: all.filter(({ monday }) => monday > thisMonday),
+    past: [...months.values()],
+  };
+}
+
 // ---------- Rates and pay ----------
 
 const DAY_TYPES = ["weekday", "saturday", "sunday"];
