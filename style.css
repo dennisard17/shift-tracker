@@ -102,6 +102,11 @@ summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; b
   background: #fff;
 }
 
+#review-half:empty { display: none; }
+.am-pm { display: flex; gap: 0.5rem; margin: 0.5rem 0; }
+.am-pm button { flex: 1; min-height: 3rem; border-color: var(--accent); font-weight: bold; }
+.am-pm button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+
 .buttons { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
 dialog .buttons { justify-content: flex-end; }
 
