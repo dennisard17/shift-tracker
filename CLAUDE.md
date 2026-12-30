@@ -47,6 +47,21 @@
 - Every week and month shows its total hours and estimated pay. Titles
   show the year.
 
+- Home shows, from top to bottom: next shift, this week in seven columns,
+  pay and hours, later this week, and a link to All shifts.
+- The week view shows at least 07:00 to 23:00 and gets longer only when a
+  shift needs it. A shift past midnight stays on the day it starts.
+
+## Look
+- Dark only. All colours are at the top of style.css. Text contrast at
+  least 4.5 to 1, input borders 3 to 1, buttons at least 44px.
+- One off-white main button per screen. Other colours only mean a
+  workplace, always with its name. Errors are red.
+- Fonts are in the repo. The app makes no requests to other sites.
+- The phone's back button goes back one screen (see screens.js). A form
+  with unsaved changes asks first. Saving returns to the screen the user
+  came from.
+
 ## Work hour limit (optional)
 - Based on rostered hours. Tell the user so.
 - Neutral by default: no limit and no warning. Do not hard-code 48 or

@@ -1,35 +1,34 @@
 // The "Paste roster" screen: paste a message, check the shifts, then save.
 // Uses the reader in roster.js and the helpers in app.js.
 
-let review = null; // { workplace, found, rows, toAsk } while the user checks the shifts
+// { workplace, found, rows, toAsk, isChanged } while the user checks the shifts
+let review = null;
 
 // ---------- Paste ----------
 
 const pasteForm = byId("paste-form");
 const reviewForm = byId("review-form");
 
-function showStep(form) {
-  pasteForm.hidden = form !== pasteForm;
-  reviewForm.hidden = form !== reviewForm;
-}
-
 byId("paste-roster").addEventListener("click", () => {
-  if (!hasWorkplace()) return;
   pasteForm.reset();
   fillWorkplaces(pasteForm.elements.workplaceId);
-  showStep(pasteForm);
-  byId("paste-dialog").showModal();
+  openForm(pasteForm, replaceScreen);
+  // Forget the message as soon as the screen closes.
+  screenRules["paste-screen"].onClose = () => pasteForm.reset();
   if (pasteForm.elements.workplaceId.value) pasteForm.elements.message.focus();
 });
 
-// Forget the message as soon as the screen closes.
-byId("paste-dialog").addEventListener("close", () => {
-  if (byId("paste-dialog").open) return; // opened again before this event came
-  pasteForm.reset();
-  byId("review-list").replaceChildren();
-  byId("review-half").replaceChildren();
-  review = null;
-});
+screenRules["review-screen"] = {
+  isForm: true,
+  isChanged: () => review.isChanged,
+  onClose: () => {
+    byId("review-list").replaceChildren();
+    byId("review-half").replaceChildren();
+    review = null;
+  },
+};
+const markChanged = () => { review.isChanged = true; };
+reviewForm.addEventListener("input", markChanged);
 
 const pasteFormIsFine = setUpErrors(pasteForm, () => {
   const errors = [];
@@ -84,9 +83,9 @@ function showReview(workplace, found, unread) {
   byId("review-empty").hidden = shifts.length > 0;
   byId("review-add").hidden = shifts.length > 0;
   reviewForm.querySelector("ul.error").hidden = true;
-  showStep(reviewForm);
+  reviewForm.style.setProperty("--place", colourHex(workplace));
   updateReview();
-  byId("review-title").focus();
+  openScreen("review-screen");
 }
 
 // ---------- AM or PM ----------
@@ -133,6 +132,7 @@ function askAll() {
 
 function chooseHalf(item, half, from) {
   setHalf(item, half, from);
+  markChanged();
   if (item.tick) item.tick = null; // the tick was for the old times
   review.rows.find((row) => row.item === item).refill();
 }
@@ -372,16 +372,8 @@ function updateReview() {
   byId("review-save").disabled = ticked.length + deleted.length === 0;
 }
 
-byId("review-back").addEventListener("click", () => {
-  showStep(pasteForm);
-  pasteForm.elements.message.focus();
-});
-
 byId("review-add").addEventListener("click", () => {
-  const { id } = review.workplace;
-  byId("paste-dialog").close();
-  openShiftForm();
-  byId("shift-form").elements.workplaceId.value = id;
+  openShiftForm(null, openScreen, review.workplace.id);
 });
 
 reviewForm.addEventListener("submit", (event) => {
@@ -397,7 +389,12 @@ reviewForm.addEventListener("submit", (event) => {
     savedIds.push(shift.id);
   }
   if (!saveFromForm(reviewForm, { ...data, shifts })) return;
-  // Open the groups of all new shifts. The focus ends on the first one.
-  for (const id of savedIds.reverse()) showGroup(`shift-${id}`);
-  if (savedIds.length === 0) byId("paste-roster").focus();
+  // The focus ends on the first new shift, if this screen shows it.
+  for (const id of [...savedIds].reverse()) showGroup(`shift-${id}`);
+  const count = savedIds.length;
+  tellSaved(
+    [count > 0 && `${count} ${count === 1 ? "shift" : "shifts"} saved.`,
+      deleteIds.length > 0 && `${deleteIds.length} deleted.`].filter(Boolean).join(" "),
+    savedIds.map(findShift)
+  );
 });

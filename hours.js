@@ -207,9 +207,32 @@ function formatMoney(amount, maxDecimals = 2) {
   });
 }
 
+// ---------- Workplace colours ----------
+
+// The id is saved with the workplace. Dark text is readable on all of them.
+const COLOURS = [
+  { id: "coral", name: "Coral", hex: "#FF9478" },
+  { id: "amber", name: "Amber", hex: "#FFC15E" },
+  { id: "lime", name: "Lime", hex: "#B9E36A" },
+  { id: "aqua", name: "Aqua", hex: "#6ED3E8" },
+  { id: "lilac", name: "Lilac", hex: "#C3B1FF" },
+  { id: "pink", name: "Pink", hex: "#FFA3CC" },
+];
+
+// The colour the fewest workplaces use, for a new workplace.
+function nextColour(workplaces) {
+  const count = ({ id }) => workplaces.filter((workplace) => workplace.colour === id).length;
+  return COLOURS.reduce((best, colour) => (count(colour) < count(best) ? colour : best)).id;
+}
+
+// Grey if the workplace or its colour is unknown.
+function colourHex(workplace) {
+  return COLOURS.find(({ id }) => id === workplace?.colour)?.hex ?? "#C6D0D7";
+}
+
 // ---------- Saved data ----------
 
-const DATA_VERSION = 3;
+const DATA_VERSION = 4;
 
 // Each step changes data from one version to the next. Shifts stay the same.
 const MIGRATIONS = {
@@ -222,6 +245,8 @@ const MIGRATIONS = {
   },
   // Version 3 has a usual break and a usual shift time for pasted rosters.
   2: (workplace) => ({ usualBreak: null, usualTime: null, ...workplace }),
+  // Version 4 has a colour. The first six workplaces get different ones.
+  3: (workplace, index) => ({ colour: COLOURS[index % COLOURS.length].id, ...workplace }),
 };
 
 const versionOf = (saved) => saved.version ?? 1;

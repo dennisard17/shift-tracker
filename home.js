@@ -1,0 +1,144 @@
+// The home screen: next shift, this week and the rest of the week.
+// Uses the rules in week.js and the helpers in app.js.
+
+const HOUR_HEIGHT = 8; // pixels in the week view
+const MIN_LABEL_HEIGHT = 18;
+
+// "$165.00" -> "$165", but "$112.50" stays
+const shortMoney = (cents) => formatMoney(cents / 100).replace(/\.00$/, "");
+const shortHours = (minutes) => `${Math.round((minutes / 60) * 100) / 100} h`;
+
+// A button for one shift. It opens the form, where it can also be deleted.
+function shiftButton(shift, className) {
+  const button = element("button", "", className);
+  button.type = "button";
+  button.dataset.key = `shift-${shift.id}`;
+  button.style.setProperty("--place", colourHex(findWorkplace(shift.workplaceId)));
+  button.addEventListener("click", () => openShiftForm(shift.id));
+  return button;
+}
+
+const placeName = (shift) => findWorkplace(shift.workplaceId)?.name ?? "Unknown workplace";
+
+function renderHome({ thisWeek }) {
+  const { next, later } = homeShifts(data.shifts);
+  byId("next-shift").replaceChildren(next ? nextCard(next) : noNextCard());
+
+  byId("week-dates").textContent = formatWeek(thisWeek.monday);
+  renderWeek(thisWeek);
+  const total = addUp(thisWeek.shifts);
+  byId("week-pay").textContent = shortMoney(total.cents);
+  byId("week-hours").textContent = shortHours(total.minutes);
+  byId("week-hours-note").textContent = total.includesPlanned ? "Includes planned shifts" : "Total hours";
+
+  byId("later").hidden = data.shifts.length === 0;
+  byId("later-list").replaceChildren(...later.map(laterRow));
+  if (later.length === 0) byId("later-list").append(element("p", "No other shifts this week.", "hint"));
+}
+
+function nextCard(shift) {
+  const { date, rosteredStart: start, rosteredEnd: end } = shift;
+  const card = shiftButton(shift, "next-card");
+  const top = element("span", "", "row");
+  top.append(
+    element("span", isRunning(shift) ? "Now" : `Next shift, ${relativeDay(date, todayText())}`),
+    element("span", formatHours(countedMinutes(shift)), "amount")
+  );
+  const bottom = element("span", "", "row");
+  bottom.append(element("span", placeName(shift), "place"), element("span", shortMoney(payCents(shift)), "amount"));
+  card.append(top, element("span", `${start}-${end}`, "big-time"), bottom);
+  if (endsNextDay(start, end)) card.append(element("span", "Ends the next day"));
+  return card;
+}
+
+function noNextCard() {
+  const card = element("div", "", "card no-next");
+  card.append(
+    element("strong", "No upcoming shifts"),
+    element("p", data.workplaces.length === 0
+      ? "Add your first workplace, then add your shifts."
+      : "Add shifts to see your next one here.")
+  );
+  return card;
+}
+
+// The columns are a picture of the week. Screen readers get one sentence a day.
+function renderWeek({ monday, shifts }) {
+  const { from, to, days } = weekView(monday, shifts);
+  byId("week-days").replaceChildren(...days.map(({ date, blocks }) => {
+    const day = element("li");
+    const texts = blocks.map(({ shift }) =>
+      `${placeName(shift)} ${formatTimes(shift.rosteredStart, shift.rosteredEnd)}`);
+    day.append(element("span",
+      `${formatDay(date, { weekday: "long", day: "numeric", month: "long" })}: ${texts.join(", ") || "Free"}`,
+      "only-read"));
+
+    const label = element("span", "", "day-label");
+    if (date === todayText()) label.classList.add("today");
+    label.append(
+      element("span", formatDay(date, { weekday: "short" })),
+      element("span", String(Number(date.slice(8))), "day-number")
+    );
+    const column = element("span", "", "day-column");
+    column.style.height = `${(to - from) * HOUR_HEIGHT + 8}px`;
+    if (blocks.length === 0) column.append(element("span", "Free", "free"));
+    column.append(...blocks.map((block) => weekBlock(block, from)));
+    for (const node of [label, column]) node.setAttribute("aria-hidden", "true");
+    day.append(label, column);
+    return day;
+  }));
+
+  // The columns are too narrow for names, so the names are listed below.
+  const ids = [...new Set(shifts.map((shift) => shift.workplaceId))];
+  byId("week-places").replaceChildren(...ids.map((id) => nameWithColour(findWorkplace(id), "li")));
+}
+
+function weekBlock({ shift, start, end, lane, lanes }, from) {
+  const height = Math.max((end - start) * HOUR_HEIGHT - 1, 5);
+  const showsTime = lanes === 1 && height >= MIN_LABEL_HEIGHT;
+  const block = element("span", showsTime ? shift.rosteredStart : "", "week-block");
+  block.style.setProperty("--place", colourHex(findWorkplace(shift.workplaceId)));
+  block.style.top = `${(start - from) * HOUR_HEIGHT + 4}px`;
+  block.style.height = `${height}px`;
+  block.style.left = `calc(${(lane / lanes) * 100}% + 1px)`;
+  block.style.width = `calc(${100 / lanes}% - 2px)`;
+  return block;
+}
+
+function laterRow(shift) {
+  const { date, rosteredStart: start, rosteredEnd: end } = shift;
+  const row = shiftButton(shift, "later-row");
+  const tile = element("span", "", "date-tile");
+  tile.append(
+    element("span", formatDay(date, { weekday: "short" })),
+    element("span", String(Number(date.slice(8))), "day-number")
+  );
+  const middle = element("span", "", "stack");
+  middle.append(
+    element("strong", placeName(shift)),
+    element("span", `${isRunning(shift) ? "Now, " : ""}${formatTimes(start, end)}`, "muted")
+  );
+  const amounts = element("span", "", "stack amount");
+  amounts.append(
+    element("strong", shortMoney(payCents(shift))),
+    element("span", shortHours(countedMinutes(shift)), "muted")
+  );
+  row.append(tile, middle, amounts);
+  return row;
+}
+
+// Says what was saved, because it may be in a week that is not on this screen.
+function tellSaved(text, shifts = []) {
+  if (topScreen() !== "home-screen") return; // other screens show the change
+  const monday = mondayOf(todayText());
+  const isElsewhere = shifts.some(({ date }) => mondayOf(date) !== monday);
+  byId("saved-note").textContent = text + (isElsewhere ? " Other weeks are in All shifts." : "");
+}
+
+byId("open-workplaces").addEventListener("click", () => openScreen("workplaces-screen"));
+byId("open-shifts").addEventListener("click", () => openScreen("shifts-screen"));
+
+byId("add-shifts").addEventListener("click", async () => {
+  if (await hasWorkplace()) openScreen("add-sheet");
+});
+byId("add-shift").addEventListener("click", () => openShiftForm(null, replaceScreen));
