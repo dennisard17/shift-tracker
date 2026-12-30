@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shift Tracker tests</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; margin: 1rem; }
+    .fail { color: #b3261e; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>Tests for hours.js</h1>
+  <p id="summary"></p>
+  <ol id="results"></ol>
+
+  <script src="hours.js"></script>
+  <script>
+    let failed = 0;
+    let total = 0;
+
+    function check(name, actual, expected) {
+      const passed = JSON.stringify(actual) === JSON.stringify(expected);
+      const item = document.createElement("li");
+      item.textContent = passed
+        ? `PASS: ${name}`
+        : `FAIL: ${name}. Expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`;
+      if (!passed) item.className = "fail";
+      document.getElementById("results").append(item);
+      total += 1;
+      if (!passed) failed += 1;
+    }
+
+    // Made-up examples only.
+    const cafe = { id: "w1", name: "Example Cafe", rate: 32 };
+    const shift = (changes) => ({
+      workplaceId: "w1", date: "2027-01-08",
+      rosteredStart: "17:00", rosteredEnd: "22:00",
+      actualStart: "", actualEnd: "", breakMinutes: 0, ...changes,
+    });
+    const hours = (changes) => countedMinutes(shift(changes)) / 60;
+    const errorFields = (changes) => checkShift(shift(changes), [cafe]).map((e) => e.field);
+    const workplaceErrors = (input, id) => checkWorkplace(input, [cafe], id).map((e) => e.field);
+
+    // Hours
+    check("17:00-22:00, 30 min break = 4.5", hours({ breakMinutes: 30 }), 4.5);
+    check("18:00-00:30, no break = 6.5", hours({ rosteredStart: "18:00", rosteredEnd: "00:30" }), 6.5);
+    check("Actual 17:00-23:00 is used = 6", hours({ actualStart: "17:00", actualEnd: "23:00" }), 6);
+    check("Ends exactly at midnight = 7", hours({ rosteredEnd: "00:00" }), 7);
+    check("1 hour is singular", formatHours(60), "1 hour");
+
+    // Long shifts
+    check("05:00-22:00 is long, 17 hours", findLongShift(shift({ rosteredStart: "05:00" })).minutes / 60, 17);
+    check("Exactly 12 hours is not long", findLongShift(shift({ rosteredStart: "10:00" })), null);
+    check("Long actual time is found", findLongShift(shift({ actualStart: "08:00", actualEnd: "21:00" })).minutes / 60, 13);
+
+    // Rates
+    const today = "2027-01-08";
+    const saved = [
+      { workplaceId: "w1", date: "2027-01-07", rate: 30 },
+      { workplaceId: "w1", date: "2027-01-08", rate: 30 },
+      { workplaceId: "w1", date: "2027-01-09", rate: 30 },
+      { workplaceId: "w2", date: "2027-01-09", rate: 25 },
+    ];
+    check("New rate: past keeps 30, today and later use 32, other workplace stays",
+      applyNewRate(saved, "w1", 32, today).map((s) => s.rate), [30, 32, 32, 25]);
+    check("Editing a past shift keeps its rate", rateForShift(saved[0], saved[0], cafe, today), 30);
+    check("Moving a past shift to today uses the new rate",
+      rateForShift({ ...saved[0], date: today }, saved[0], cafe, today), 32);
+    check("Changing the workplace uses that workplace's rate",
+      rateForShift(saved[0], { ...saved[0], workplaceId: "w2" }, cafe, today), 32);
+    check("A new shift uses the current rate", rateForShift(saved[0], undefined, cafe, today), 32);
+
+    // Input checks
+    check("Good shift has no errors", errorFields({}), []);
+    check("Missing workplace", errorFields({ workplaceId: "" }), ["workplaceId"]);
+    check("Missing date", errorFields({ date: "" }), ["date"]);
+    check("Wrong year", errorFields({ date: "0027-01-08" }), ["date"]);
+    check("Missing rostered times", errorFields({ rosteredStart: "", rosteredEnd: "" }), ["rosteredStart", "rosteredEnd"]);
+    check("Only one actual time", errorFields({ actualStart: "17:00" }), ["actualEnd"]);
+    check("Same start and end", errorFields({ rosteredEnd: "17:00" }), ["rosteredEnd"]);
+    check("Break longer than shift", errorFields({ breakMinutes: 301 }), ["breakMinutes"]);
+    check("Break as long as shift", errorFields({ breakMinutes: 300 }), ["breakMinutes"]);
+    check("Break longer than actual shift",
+      errorFields({ breakMinutes: 60, actualStart: "17:00", actualEnd: "17:30" }), ["breakMinutes"]);
+    check("Negative break", errorFields({ breakMinutes: -5 }), ["breakMinutes"]);
+    check("Missing name and rate", workplaceErrors({ name: "", rate: "" }), ["name", "rate"]);
+    check("Zero rate", workplaceErrors({ name: "Example Bar", rate: "0" }), ["rate"]);
+    check("Name already used", workplaceErrors({ name: "example cafe", rate: "30" }), ["name"]);
+    check("Editing can keep the same name", workplaceErrors({ name: "Example Cafe", rate: "30" }, "w1"), []);
+
+    document.getElementById("summary").textContent = `${total - failed} of ${total} tests passed`;
+  </script>
+</body>
+</html>

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shift Tracker</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Shift Tracker</h1>
+    <p>Your data is saved only in this browser.</p>
+  </header>
+
+  <main>
+    <p id="storage-error" class="error" role="alert" hidden></p>
+
+    <section aria-labelledby="shifts-title">
+      <div class="section-head">
+        <h2 id="shifts-title">Shifts</h2>
+        <button type="button" id="add-shift" class="primary">Add shift</button>
+      </div>
+      <div id="shift-list"></div>
+    </section>
+
+    <section aria-labelledby="workplaces-title">
+      <div class="section-head">
+        <h2 id="workplaces-title">Workplaces</h2>
+        <button type="button" id="add-workplace" class="primary">Add workplace</button>
+      </div>
+      <div id="workplace-list"></div>
+    </section>
+  </main>
+
+  <dialog id="workplace-dialog" aria-labelledby="workplace-dialog-title">
+    <form id="workplace-form" novalidate>
+      <h2 id="workplace-dialog-title"></h2>
+      <label>Name
+        <input name="name" type="text" maxlength="60" autocomplete="off">
+      </label>
+      <label>Hourly rate
+        <input name="rate" type="number" min="0" step="any" inputmode="decimal">
+      </label>
+      <p id="rate-hint" class="hint">If you change the rate, shifts dated today or later use the new rate. Past shifts keep the old rate.</p>
+      <ul class="error" role="alert" hidden></ul>
+      <div class="buttons">
+        <button type="button" data-close>Cancel</button>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="shift-dialog" aria-labelledby="shift-dialog-title">
+    <form id="shift-form" novalidate>
+      <h2 id="shift-dialog-title"></h2>
+      <label>Workplace
+        <select name="workplaceId"></select>
+      </label>
+      <label>Date the shift starts
+        <input name="date" type="date">
+      </label>
+      <fieldset>
+        <legend>Rostered</legend>
+        <label>Start <input name="rosteredStart" type="time"></label>
+        <label>End <input name="rosteredEnd" type="time"></label>
+      </fieldset>
+      <fieldset>
+        <legend>Actual (optional)</legend>
+        <label>Start <input name="actualStart" type="time"></label>
+        <label>End <input name="actualEnd" type="time"></label>
+      </fieldset>
+      <p class="hint">If the end time is earlier than the start time, the shift ends the next day.</p>
+      <label>Unpaid break (minutes)
+        <input name="breakMinutes" type="number" min="0" step="1" inputmode="numeric" placeholder="0">
+      </label>
+      <ul class="error" role="alert" hidden></ul>
+      <div class="buttons">
+        <button type="button" data-close>Cancel</button>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="ask-dialog" aria-labelledby="ask-title" aria-describedby="ask-text">
+    <h2 id="ask-title"></h2>
+    <p id="ask-text"></p>
+    <div class="buttons">
+      <button type="button" id="ask-no"></button>
+      <button type="button" id="ask-yes" class="primary"></button>
+    </div>
+  </dialog>
+
+  <script src="hours.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
