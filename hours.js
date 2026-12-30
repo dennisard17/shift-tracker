@@ -44,19 +44,26 @@ function formatHours(minutes) {
 
 // ---------- Time choices ----------
 
-const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
-
-// 17 -> "17 (5 pm)"
-function hourLabel(hour) {
-  return `${hour} (${hour % 12 || 12} ${hour < 12 ? "am" : "pm"})`;
+// All whole hours, so any hour is one choice away. Other times that must be
+// possible, such as a saved 10:10, are added in the right place.
+function timeChoices(...others) {
+  const hours = Array.from({ length: 24 }, (_, hour) => `${String(hour).padStart(2, "0")}:00`);
+  return [...new Set([...hours, ...others.filter(Boolean)])].sort();
 }
 
-// The minutes to choose from. If a saved time has other minutes, such as
-// 10:10, they are added so the shift keeps its exact time.
-function minuteChoices(savedMinute) {
-  const choices = ["00", "15", "30", "45"];
-  if (savedMinute && !choices.includes(savedMinute)) choices.push(savedMinute);
-  return choices.sort();
+// The next (1) or previous (-1) quarter of an hour. "10:10" goes to "10:15" or
+// "10:00", and "23:45" goes on to "00:00".
+function stepTime(time, direction) {
+  const quarters = toMinutes(time) / 15;
+  const next = direction > 0 ? Math.floor(quarters) + 1 : Math.ceil(quarters) - 1;
+  const minutes = (next * 15 + MINUTES_PER_DAY) % MINUTES_PER_DAY;
+  return [Math.floor(minutes / 60), minutes % 60].map((n) => String(n).padStart(2, "0")).join(":");
+}
+
+// "17:30" -> "5:30 pm"
+function clockText(time) {
+  const [hour, minute] = time.split(":");
+  return `${hour % 12 || 12}${minute === "00" ? "" : `:${minute}`} ${hour < 12 ? "am" : "pm"}`;
 }
 
 // ---------- Dates ----------
@@ -207,7 +214,17 @@ function formatMoney(amount, maxDecimals = 2) {
   });
 }
 
-// ---------- Workplace colours ----------
+// ---------- Workplaces ----------
+
+// The workplace with the newest shift comes first. Ids start with the time they
+// were made, so they can be compared. Without shifts, its own id counts.
+function recentWorkplaces(workplaces, shifts) {
+  const newest = new Map(workplaces.map(({ id }) => [id, id]));
+  for (const { id, workplaceId } of shifts) {
+    if (id > newest.get(workplaceId)) newest.set(workplaceId, id);
+  }
+  return [...workplaces].sort((a, b) => (newest.get(a.id) < newest.get(b.id) ? 1 : -1));
+}
 
 // The id is saved with the workplace. Dark text is readable on all of them.
 const COLOURS = [

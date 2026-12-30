@@ -5,7 +5,7 @@ One dashboard for casual shifts, hours and estimated pay
 - See your next shift, this week in seven columns, and your estimated pay and hours.
 - Add, edit and delete workplaces and shifts. Each workplace has its own colour.
 - Set a weekday rate for each workplace, and Saturday and Sunday rates if they are different.
-- Paste a roster message, check the shifts found, then save them.
+- Paste a roster message, check the shifts found, then save them. Or type a shift yourself.
 - See all shifts grouped by week. Past weeks are grouped by month.
 - See the hours and estimated pay before tax for each shift, week and month. They use rostered times.
 - When a rate changes, choose if it is for today and later only, or for all shifts.

@@ -64,9 +64,25 @@
     check("Exactly 12 hours is not long", isLongShift(shift({ rosteredStart: "10:00" })), false);
 
     // Time choices
-    check("Hour labels", [0, 9, 12, 17].map(hourLabel), ["0 (12 am)", "9 (9 am)", "12 (12 pm)", "17 (5 pm)"]);
-    check("Normal minutes", minuteChoices("30"), ["00", "15", "30", "45"]);
-    check("Saved 10:10 keeps its minutes", minuteChoices("10"), ["00", "10", "15", "30", "45"]);
+    check("12-hour text", ["00:00", "09:15", "12:00", "17:30"].map(clockText), ["12 am", "9:15 am", "12 pm", "5:30 pm"]);
+    check("Every hour is one choice", [timeChoices().length, timeChoices("").at(-1)], [24, "23:00"]);
+    check("Saved 10:10 is one of the choices", timeChoices("10:10", "09:00").slice(9, 12), ["09:00", "10:00", "10:10"]);
+    check("Steps go to the next quarter", ["10:10", "10:15", "23:45"].map((t) => stepTime(t, 1)), ["10:15", "10:30", "00:00"]);
+    check("Steps back", ["10:10", "10:15", "00:00"].map((t) => stepTime(t, -1)), ["10:00", "10:00", "23:45"]);
+
+    // Roster steps
+    const places = [{ id: "a1" }, { id: "a2" }, { id: "a3" }];
+    const order = (...shifts) => recentWorkplaces(places, shifts).map(({ id }) => id);
+    check("Workplace with the newest shift first",
+      order({ id: "b1", workplaceId: "a1" }, { id: "b2", workplaceId: "a2" }, { id: "b3", workplaceId: "a1" }), ["a1", "a2", "a3"]);
+    check("Without shifts the newest workplace first", order(), ["a3", "a2", "a1"]);
+    check("Shifts per week, first week first",
+      countByWeek([{ date: "2027-02-01" }, { date: "2027-01-31" }, { date: "2027-01-25" }]),
+      [{ monday: "2027-01-25", count: 2 }, { monday: "2027-02-01", count: 1 }]);
+    const question = (message) => askHalfText(parseRoster(message, "2027-01-10").found);
+    check("Question with one start time", question("Fri 15 Jan 6-10, Sat 16 Jan 6:00-9:30"), "Does 6:00 mean AM or PM?");
+    check("Question with different start times",
+      question("Fri 15 Jan 11:00-3:00, Sat 16 Jan 5:00-9:00"), "Do these shifts start in the AM or PM?");
 
     // Pay
     const three = [paid({ breakMinutes: 30 }), paid({ date: SAT }), paid({ date: SUN })];

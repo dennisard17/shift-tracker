@@ -13,8 +13,9 @@
 - Add, edit and delete shifts. Each has a workplace, date, rostered
   start/end and unpaid break. If a shift finished at a different time,
   the user edits the shift.
-- Start and end minutes are 00, 15, 30 or 45. A saved shift with other
-  minutes keeps them unless the user changes them.
+- The user picks an hour directly from a list. Steps of 15 minutes are for
+  small changes. A saved shift with other minutes, date or break shows them
+  exactly and keeps them unless the user changes them.
 - Shifts that end after midnight must work. Count them on the date they
   start.
 
@@ -89,8 +90,14 @@ Actual times, login, server, AI, calendar sync, evening rates,
 allowances, public holiday rates, tax.
 
 # Level 2: Paste a roster message
-- The user picks a workplace, pastes messages, checks the shifts found,
-  then saves. Never save without this review.
+- "Add shifts" opens Step 1: pick a workplace (most recently used first)
+  and paste. Step 2: check the shifts, then save. Never save without this
+  review. Then "Done" shows the week with the new shifts outlined.
+- Without a workplace, the user adds one first and goes straight to Step 1.
+- "Type a shift" from Step 1 keeps the workplace. Going back keeps the text.
+- If some shifts still need AM or PM, the save button says how many are
+  saved and the app asks first. Done lists the shifts that were not saved.
+- After saving, back never returns to the old review.
 - No AI and no server. Do not save the pasted text.
 - Never guess silently. If a date, time or am/pm is unclear, warn and
   leave the shift unticked. Show what could not be read.

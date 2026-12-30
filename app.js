@@ -1,4 +1,4 @@
-// Saving data, the lists of shifts and workplaces, and their forms.
+// Saving data, the lists of shifts and workplaces, and the workplace form.
 // User input is always shown with textContent, never as HTML.
 
 const STORAGE_KEY = "shift-tracker";
@@ -243,16 +243,24 @@ function renderWorkplaces() {
     const card = element("article", "", "card");
     card.dataset.id = workplace.id;
     card.append(nameWithColour(workplace));
-    for (const type of DAY_TYPES) {
-      const note = workplace[`${type}Rate`] === null ? " (same as weekday)" : "";
-      card.append(element("p", `${DAY_NAMES[type]}: ${formatRate(rateFor(workplace, type))} per hour${note}`));
-    }
+    card.append(...rateLines(workplace).map((text) => element("p", text)));
     card.append(
       actions(workplace.name,
         () => openWorkplaceForm(workplace.id), () => deleteWorkplace(workplace.id))
     );
     list.append(card);
   }
+}
+
+function rateLines(workplace) {
+  const weekday = rateFor(workplace, "weekday");
+  const isSame = (type) => rateFor(workplace, type) === weekday;
+  const line = (type) => `${DAY_NAMES[type]}: ${formatRate(rateFor(workplace, type))} per hour`;
+  if (isSame("saturday") && isSame("sunday")) return [line("weekday"), "Weekend same as weekday"];
+  return [
+    line("weekday"),
+    ...["saturday", "sunday"].map((type) => (isSame(type) ? `${DAY_NAMES[type]} same as weekday` : line(type))),
+  ];
 }
 
 // ---------- Forms ----------
@@ -265,9 +273,11 @@ function readField(field) {
   return field.validity.badInput ? "invalid" : field.value.trim();
 }
 
-// A time has two dropdowns. Its error is shown on the hour.
+// The field to mark and focus. For buttons this is the first one. A hidden
+// field, such as the date, has buttons in a box with data-for.
 function findField(form, name) {
-  return form.elements[name] ?? form.elements[`${name}Hour`];
+  const field = form.querySelector(`[name="${name}"]`);
+  return field.closest("[hidden]") ? form.querySelector(`[data-for="${name}"] input`) : field;
 }
 
 function showErrors(form, errors) {
@@ -316,10 +326,11 @@ function openForm(form, open = openScreen) {
   open(id);
 }
 
-// Returns true if the data was saved. Then the user is back where they came from.
-function saveFromForm(form, newData) {
+// Returns true if the data was saved. Then the user is back where they came
+// from, unless leave opens another screen.
+function saveFromForm(form, newData, leave = leaveForms) {
   if (saveData(newData)) {
-    leaveForms();
+    leave();
     return true;
   }
   const list = form.querySelector("ul.error");
@@ -350,10 +361,15 @@ function showColour() {
 }
 byId("workplace-form").addEventListener("input", showColour);
 
-function openWorkplaceForm(id = null) {
+let afterWorkplace; // what to do after saving, see openWorkplaceForm
+
+// With onSaved(id), saving goes on with that instead of going back.
+function openWorkplaceForm(id = null, onSaved = null) {
   const form = byId("workplace-form");
   const workplace = findWorkplace(id);
   editingId = id;
+  afterWorkplace = onSaved;
+  byId("workplace-first").hidden = !onSaved;
   form.reset(); // also clears old error messages
   byId("workplace-title").textContent = workplace ? "Edit workplace" : "Add workplace";
   if (workplace) {
@@ -423,14 +439,14 @@ byId("workplace-form").addEventListener("submit", async (event) => {
     ...data,
     workplaces: addOrReplace(data.workplaces, workplace),
     shifts,
-  });
+  }, afterWorkplace ? () => afterWorkplace(workplace.id) : leaveForms);
   if (saved) focusWorkplace(workplace.id);
 });
 
 // Moves the focus to the workplace's Edit button, or to "Add workplace".
 function focusWorkplace(id) {
   const card = [...byId("workplace-list").children].find((node) => node.dataset.id === id);
-  if (topScreen() !== "workplaces-screen") return; // it was opened from home
+  if (topScreen() !== "workplaces-screen") return; // it goes on to another screen
   (card?.querySelector("button") ?? byId("add-workplace")).focus();
 }
 
@@ -456,134 +472,3 @@ async function deleteWorkplace(id) {
   const workplaces = data.workplaces.filter((workplace) => workplace.id !== id);
   if (saveData({ ...data, workplaces })) focusWorkplace(id);
 }
-
-// ---------- Shifts ----------
-
-const SHIFT_FIELDS = ["workplaceId", "date", "breakMinutes"];
-const TIME_FIELDS = ["rosteredStart", "rosteredEnd"];
-
-// Fills an hour and a minute dropdown. Without a time, the hour is empty and
-// the minute is 00.
-function fillTime(hourSelect, minuteSelect, time) {
-  const [hour = "", minute = "00"] = time ? time.split(":") : [];
-  const hours = HOURS.map((h) => new Option(hourLabel(h), String(h).padStart(2, "0")));
-  const minutes = minuteChoices(minute).map((m) => new Option(m, m));
-  hourSelect.replaceChildren(new Option("Choose", ""), ...hours);
-  minuteSelect.replaceChildren(...minutes);
-  hourSelect.value = hour;
-  minuteSelect.value = minute;
-}
-
-// "17" and "30" -> "17:30". Returns "" if no hour is chosen.
-function readTime(hourSelect, minuteSelect) {
-  return hourSelect.value && `${hourSelect.value}:${minuteSelect.value}`;
-}
-
-const timeSelects = (form, field) =>
-  [form.elements[`${field}Hour`], form.elements[`${field}Minute`]];
-
-function fillWorkplaces(select) {
-  const options = data.workplaces.map((workplace) => new Option(workplace.name, workplace.id));
-  select.replaceChildren(new Option("Choose a workplace", ""), ...options);
-  if (data.workplaces.length === 1) select.value = data.workplaces[0].id;
-}
-
-// Returns true if there is a workplace. If not, the user can add one.
-async function hasWorkplace() {
-  if (data.workplaces.length > 0) return true;
-  const add = await ask({
-    title: "Add a workplace first",
-    text: "Every shift needs a workplace.",
-    yes: "Add workplace",
-    no: "Not now",
-  });
-  if (add) openWorkplaceForm();
-  return false;
-}
-
-// open is openScreen or replaceScreen, see screens.js.
-function openShiftForm(id = null, open = openScreen, workplaceId = null) {
-  const form = byId("shift-form");
-  const shift = findShift(id);
-  editingId = id;
-  form.reset(); // also clears old error messages
-  byId("shift-title").textContent = shift ? "Edit shift" : "Add shift";
-
-  fillWorkplaces(form.elements.workplaceId);
-  if (shift) {
-    for (const field of SHIFT_FIELDS) form.elements[field].value = shift[field];
-  }
-  for (const field of TIME_FIELDS) fillTime(...timeSelects(form, field), shift?.[field]);
-  if (workplaceId) form.elements.workplaceId.value = workplaceId;
-  byId("delete-shift").hidden = !shift;
-  openForm(form, open);
-}
-
-byId("delete-shift").addEventListener("click", () => deleteShift(editingId));
-
-function readShiftForm() {
-  const form = byId("shift-form");
-  const input = {};
-  for (const field of SHIFT_FIELDS) input[field] = readField(form.elements[field]);
-  for (const field of TIME_FIELDS) input[field] = readTime(...timeSelects(form, field));
-  return input;
-}
-
-const shiftFormIsFine = setUpErrors(byId("shift-form"), () =>
-  checkShift(readShiftForm(), data.workplaces)
-);
-
-byId("shift-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const form = event.target;
-  if (!shiftFormIsFine()) return;
-
-  const input = readShiftForm();
-  const old = findShift(editingId);
-  // Start from the old shift, so saved data we do not show (old actual times) is kept.
-  const shift = {
-    ...old, ...input, id: editingId ?? newId(), breakMinutes: Number(input.breakMinutes),
-  };
-  if (isLongShift(shift)) {
-    const length = shiftLength(shift.rosteredStart, shift.rosteredEnd);
-    const confirmed = await ask({
-      title: `This shift is ${formatHours(length)}. Is that right?`,
-      text: `${formatTimes(shift.rosteredStart, shift.rosteredEnd)}, before any break.`,
-      yes: "Yes, save",
-      no: "Go back",
-    });
-    if (!confirmed) return;
-  }
-  shift.rate = rateForShift(shift, old, findWorkplace(shift.workplaceId), todayText());
-  if (saveFromForm(form, { ...data, shifts: addOrReplace(data.shifts, shift) })) {
-    showGroup(`shift-${shift.id}`);
-    tellSaved("Shift saved.", [shift]);
-  }
-});
-
-async function deleteShift(id) {
-  const shift = findShift(id);
-  const confirmed = await ask({
-    title: "Delete this shift?",
-    text: `${placeName(shift)}, ` +
-      `${formatDate(shift.date)}, ${formatTimes(shift.rosteredStart, shift.rosteredEnd)}. ` +
-      "This cannot be undone.",
-    yes: "Delete",
-    no: "Keep",
-  });
-  if (!confirmed) return;
-  // The groups around the shift, from inside to outside. If this was the last
-  // shift of the week, the week is gone too, so the focus goes to the month.
-  const groups = [...document.querySelectorAll("#shift-list .group")]
-    .filter((group) => group.querySelector(`[data-key="shift-${id}"]`))
-    .map((group) => group.dataset.key)
-    .reverse();
-  if (saveData({ ...data, shifts: data.shifts.filter((other) => other.id !== id) })) {
-    leaveForms(); // if it was deleted in the form
-    tellSaved("Shift deleted.");
-    if (topScreen() === "shifts-screen" && !groups.some(showGroup)) {
-      document.querySelector("#shift-list summary").focus();
-    }
-  }
-}
-

@@ -1,7 +1,7 @@
-// The "Paste roster" screen: paste a message, check the shifts, then save.
-// Uses the reader in roster.js and the helpers in app.js.
+// Adding shifts from a message: paste (step 1), check the shifts (step 2), done.
+// Uses the reader in roster.js and the helpers in app.js and controls.js.
 
-// { workplace, found, rows, toAsk, isChanged } while the user checks the shifts
+// { workplace, found, rows, toAsk, startsDiffer, isChanged } while the user checks the shifts
 let review = null;
 
 // ---------- Paste ----------
@@ -9,13 +9,17 @@ let review = null;
 const pasteForm = byId("paste-form");
 const reviewForm = byId("review-form");
 
-byId("paste-roster").addEventListener("click", () => {
+function openPasteForm(open = openScreen, workplaceId = "") {
   pasteForm.reset();
-  fillWorkplaces(pasteForm.elements.workplaceId);
-  openForm(pasteForm, replaceScreen);
+  fillWorkplaces(pasteForm, workplaceId);
+  openForm(pasteForm, open);
   // Forget the message as soon as the screen closes.
   screenRules["paste-screen"].onClose = () => pasteForm.reset();
-  if (pasteForm.elements.workplaceId.value) pasteForm.elements.message.focus();
+}
+
+// This screen stays open below the new one, so going back shows the same text.
+byId("type-shift").addEventListener("click", () => {
+  openShiftForm(null, openScreen, readChoice(pasteForm, "workplaceId"));
 });
 
 screenRules["review-screen"] = {
@@ -32,7 +36,7 @@ reviewForm.addEventListener("input", markChanged);
 
 const pasteFormIsFine = setUpErrors(pasteForm, () => {
   const errors = [];
-  if (!pasteForm.elements.workplaceId.value) {
+  if (!readChoice(pasteForm, "workplaceId")) {
     errors.push({ field: "workplaceId", message: "Choose a workplace." });
   }
   if (!pasteForm.elements.message.value.trim()) {
@@ -44,7 +48,7 @@ const pasteFormIsFine = setUpErrors(pasteForm, () => {
 pasteForm.addEventListener("submit", (event) => {
   event.preventDefault();
   if (!pasteFormIsFine()) return;
-  const workplace = findWorkplace(pasteForm.elements.workplaceId.value);
+  const workplace = findWorkplace(readChoice(pasteForm, "workplaceId"));
   const { found, unread } = parseRoster(
     pasteForm.elements.message.value, todayText(), workplace.usualTime,
     data.shifts.filter((shift) => shift.workplaceId === workplace.id)
@@ -53,6 +57,8 @@ pasteForm.addEventListener("submit", (event) => {
 });
 
 // ---------- Review ----------
+
+const countShifts = (count) => `${count} ${count === 1 ? "shift" : "shifts"}`;
 
 function showReview(workplace, found, unread) {
   for (const item of found) {
@@ -64,8 +70,11 @@ function showReview(workplace, found, unread) {
   const ofKind = (kind) => found.filter((item) => item.kind === kind);
   const shifts = ofKind("shift");
   const mine = [...shifts, ...ofKind("removed")];
-  review = { workplace, found, rows: [], toAsk: mine.filter((item) => item.noAmPm && !item.guess) };
+  const toAsk = mine.filter((item) => item.noAmPm && !item.guess);
+  const startsDiffer = new Set(toAsk.map(({ noAmPm }) => noAmPm.startText)).size > 1;
+  review = { workplace, found, rows: [], toAsk, startsDiffer };
   review.rows = [...shifts.map(foundRow), ...ofKind("removed").map(removedRow)];
+  byId("review-half").hidden = review.toAsk.length === 0;
   byId("review-half").replaceChildren(...(review.toAsk.length > 0 ? [askAll()] : []));
 
   const list = byId("review-list");
@@ -78,8 +87,10 @@ function showReview(workplace, found, unread) {
     list.append(card);
   }
 
-  byId("review-title").textContent =
-    `${shifts.length} ${shifts.length === 1 ? "shift" : "shifts"} found for ${workplace.name}`;
+  byId("review-title").textContent = mine.length > 0 ? "Is this right?" : "No shifts found";
+  byId("review-place").replaceChildren(nameWithColour(
+    { ...workplace, name: `${countShifts(shifts.length)} at ${workplace.name}` }, "span"
+  ));
   byId("review-empty").hidden = shifts.length > 0;
   byId("review-add").hidden = shifts.length > 0;
   reviewForm.querySelector("ul.error").hidden = true;
@@ -90,9 +101,9 @@ function showReview(workplace, found, unread) {
 
 // ---------- AM or PM ----------
 
-// Two large buttons. show(half) marks "am", "pm" or none as chosen.
-function halfButtons(name, onChoose) {
-  const node = element("div", "", "am-pm");
+// Two buttons. show(half) marks "am", "pm" or none as chosen.
+function halfButtons(name, className, onChoose) {
+  const node = element("div", "", className);
   node.setAttribute("role", "group");
   node.setAttribute("aria-label", `AM or PM, ${name}`);
   const buttons = ["am", "pm"].map((half) => {
@@ -108,24 +119,29 @@ function halfButtons(name, onChoose) {
   return { node, show };
 }
 
-// One choice for all shifts the app has no idea about. A choice the user made
-// for one shift stays.
+const needsHalf = (item) => Boolean(item.noAmPm && !item.guess);
+
+// One question for all shifts the app has no idea about. It goes away when they
+// all have an answer. After that, each shift has its own small switch.
 function askAll() {
-  const node = element("div", "", "card");
-  const open = () => review.toAsk.filter((item) => item.noAmPm && item.guess?.from !== "user");
-  const buttons = halfButtons("all shifts without am or pm", (half) => {
+  const node = element("div", "", "ask-card");
+  const open = () => review.toAsk.filter(needsHalf);
+  const buttons = halfButtons("all shifts without am or pm", "ask-buttons", (half) => {
     for (const item of open()) chooseHalf(item, half, "all");
     updateReview();
+    focusTitle(); // the button that had the focus is gone
   });
-  node.append(
-    element("strong", "Do these shifts start in the AM or PM?"),
-    element("p", "The message does not say it. One tap sets all of them.", "hint"),
-    buttons.node
-  );
+  const title = element("strong");
+  const hint = element("p");
+  node.append(title, buttons.node, hint);
   review.updateAskAll = () => {
     const items = open();
-    node.hidden = items.length === 0;
-    buttons.show(items[0]?.guess?.half);
+    byId("review-half").hidden = items.length === 0;
+    if (items.length === 0) return;
+    title.textContent = askHalfText(items);
+    hint.hidden = items.length === 1;
+    hint.textContent = `One tap fills in all ${items.length}.` +
+      (review.startsDiffer ? " Or choose for each shift below." : "");
   };
   return node;
 }
@@ -137,21 +153,36 @@ function chooseHalf(item, half, from) {
   review.rows.find((row) => row.item === item).refill();
 }
 
-// The AM and PM buttons of one shift.
-function ownHalfButtons(item) {
-  const text = item.noAmPm?.text ?? "";
-  return halfButtons(`shift ${text}`, (half) => {
+// The small AM/PM switch of one shift, with the reason for the choice.
+function ownHalfSwitch(item) {
+  const node = element("div", "", "half-row");
+  const text = element("span", "", "hint");
+  const day = item.shift.date ? formatShortDate(item.shift.date) : "no date";
+  const buttons = halfButtons(`${day}, ${item.noAmPm?.text ?? ""}`, "half-switch", (half) => {
     chooseHalf(item, half, "user");
     updateReview();
   });
+  node.append(text, buttons.node);
+  const update = (reason) => {
+    // The question card comes first, unless one answer may not fit all shifts.
+    node.hidden = !item.noAmPm || (needsHalf(item) && !review.startsDiffer);
+    const { half, from } = item.guess ?? {};
+    buttons.show(half);
+    if (from === "user") text.textContent = "Your choice";
+    else if (from === "all") text.textContent = `You chose ${half.toUpperCase()}`;
+    else text.textContent = item.guess ? reason : "AM or PM?";
+  };
+  return { node, update };
 }
 
 // ---------- Review cards ----------
 
+const isFullDate = (date) => /^\d{4}-\d{2}-\d{2}$/.test(date);
+
 // noAmPm is given if the message has no am or pm. Then its own times are shown
 // until AM or PM is chosen.
 function describeShift({ date, rosteredStart: start, rosteredEnd: end }, noAmPm = null) {
-  const day = /^\d{4}-\d{2}-\d{2}$/.test(date) ? formatDate(date) : "No date";
+  const day = isFullDate(date) ? formatDate(date) : "No date";
   return `${day}, ${start && end ? formatTimes(start, end) : noAmPm?.text ?? "no times"}`;
 }
 
@@ -166,25 +197,23 @@ function openCard(item) {
   return card;
 }
 
-// A tick box with a text that can change.
-function tickBox(onChange) {
+function tickBox(onChange, ...content) {
   const label = element("label", "", "choice");
   const box = element("input");
-  const text = element("strong");
   box.type = "checkbox";
   box.addEventListener("change", () => onChange(box.checked));
-  label.append(box, text);
-  return { label, box, text };
+  label.append(box, ...content);
+  return { label, box };
 }
 
 // A removed shift is never added. If it is saved, the user can delete it.
 function removedRow(item) {
   const node = element("div", "", "card");
   const content = element("div");
-  const half = ownHalfButtons(item);
-  node.append(content);
-  if (item.noAmPm) node.append(half.node);
-  const row = { node, item, ticked: false, deleteId: null, update: () => half.show(item.guess?.half) };
+  const half = ownHalfSwitch(item);
+  node.append(content, half.node);
+  const update = () => half.update(halfReason(item, data.workplaces));
+  const row = { node, item, ticked: false, deleteId: null, update };
   row.refill = () => {
     row.deleteId = null;
     content.replaceChildren(...removedContent(item, row));
@@ -206,41 +235,26 @@ function removedContent(item, row) {
         : "Removed shift. It is not in your saved shifts, so there is nothing to delete."),
     ];
   }
-  const { label, text } = tickBox((ticked) => {
+  const { label } = tickBox((ticked) => {
     row.deleteId = ticked ? saved.id : null;
     updateReview();
-  });
-  text.textContent = `Delete saved shift: ${describeShift(saved)}`;
+  }, element("strong", `Delete saved shift: ${describeShift(saved)}`));
   return [label, element("p", "The message says this shift was removed.")];
-}
-
-// Creates a label with a field in it.
-function labelled(text, field) {
-  const label = element("label", text);
-  label.append(field);
-  return label;
-}
-
-// Returns the box with the fields, and a function to fill in another time.
-function timeFields(name, onChange) {
-  const box = element("div", "", "time");
-  const hour = element("select");
-  const minute = element("select");
-  box.setAttribute("role", "group");
-  box.setAttribute("aria-label", `${name} time`);
-  box.append(element("span", name), labelled("Hour", hour), labelled("Minute", minute));
-  box.addEventListener("input", () => onChange(readTime(hour, minute)));
-  return { box, fill: (time) => fillTime(hour, minute, time) };
 }
 
 // One found shift: tick box, notes, a choice if the date is taken, and fields.
 function foundRow(item) {
   const { shift } = item;
   const node = element("div", "", "card");
+  const day = element("span", "", "soft");
+  const times = element("strong", "", "found-time");
+  const hours = element("strong", "", "amount");
+  const when = element("span", "", "stack");
+  when.append(day, times);
   const tick = tickBox((ticked) => {
     item.tick = ticked;
     updateReview();
-  });
+  }, when, hours);
   const notes = element("ul", "", "notes");
   const breakField = element("input");
   const dateField = element("input");
@@ -294,24 +308,27 @@ function foundRow(item) {
     shift.breakMinutes = Number.isNaN(Number(text)) ? text : Number(text);
     updateReview();
   });
-  const onTime = (field) => (time) => {
-    shift[field] = time;
+  const onTime = (field) => (event) => {
+    shift[field] = event.target.value;
     if (shift.rosteredStart && shift.rosteredEnd) item.noAmPm = item.guess = null; // the user decided
     fillBreak();
     updateReview();
   };
 
-  const start = timeFields("Start", onTime("rosteredStart"));
-  const end = timeFields("End", onTime("rosteredEnd"));
+  const start = timePicker("Start");
+  const end = timePicker("Finish", "", start.select);
+  start.select.addEventListener("input", onTime("rosteredStart"));
+  end.select.addEventListener("input", onTime("rosteredEnd"));
+  const pickers = element("div", "", "two");
+  pickers.append(start.node, end.node);
   const details = element("details");
   details.append(
     element("summary", "Change date, time or break"),
     labelled("Date the shift starts", dateField),
-    start.box,
-    end.box,
+    pickers,
     labelled("Unpaid break (minutes)", breakField)
   );
-  const half = ownHalfButtons(item);
+  const half = ownHalfSwitch(item);
   node.append(tick.label, half.node, notes, actionLabel, details);
 
   const showTimes = () => {
@@ -330,71 +347,154 @@ function foundRow(item) {
 
   row.update = () => {
     const result = checkFound(item, review.found, data.shifts, data.workplaces);
-    half.node.hidden = !item.noAmPm;
-    half.show(item.guess?.half);
+    half.update(result.reason);
     fillActions(result.sameDay);
     row.replaced = result.replaced;
+    row.isSaved = result.isSaved;
     row.ticked = result.canTick && (item.tick ?? result.isClean);
     tick.box.disabled = !result.canTick;
     tick.box.checked = row.ticked;
 
     const isValid = result.errors.length === 0;
-    tick.text.textContent = describeShift(shift, item.noAmPm) +
-      (isValid ? `, ${formatHours(countedMinutes(shift))}` : "");
+    const { rosteredStart, rosteredEnd } = shift;
+    const hasTimes = rosteredStart && rosteredEnd;
+    day.textContent = isFullDate(shift.date)
+      ? formatDay(shift.date, { weekday: "long", day: "numeric", month: "long", year: "numeric" })
+      : "No date";
+    times.textContent = hasTimes ? `${rosteredStart}-${rosteredEnd}` : item.noAmPm?.text ?? "No times";
+    hours.textContent = isValid ? shortHours(countedMinutes(shift)) : "";
+    const nextDay = hasTimes && endsNextDay(rosteredStart, rosteredEnd) ? ["Ends the next day"] : [];
     const breakText = !isValid ? [] : [
       breakFromMessage(item) !== null && !item.breakEdited
         ? `Unpaid break: ${shift.breakMinutes} min, from the hours in the message`
         : `Unpaid break: ${shift.breakMinutes} min`,
     ];
     const lines = [
-      ...(result.isSaved ? ["Already added"] : []), ...breakText, ...result.notes,
+      ...(result.isSaved ? ["Already added"] : []), ...nextDay, ...breakText,
+      ...result.notes.filter((note) => note !== result.reason), // it is next to the switch
     ].map((text) => element("li", text));
     // AM or PM comes first, so do not ask for the times here too.
-    const errors = item.noAmPm && !item.guess ? [] : result.errors;
+    const errors = needsHalf(item) ? [] : result.errors;
     const problems = [...errors, ...result.warnings].map((text) => element("li", `Check: ${text}`, "error"));
     notes.replaceChildren(...lines, ...problems);
   };
   return row;
 }
 
+// The saved form of a ticked shift.
+function shiftFromRow({ item, replaced }) {
+  const shift = { ...replaced, ...item.shift, id: replaced?.id ?? newId() };
+  shift.rate = rateForShift(shift, replaced, review.workplace, todayText());
+  return shift;
+}
+
+// Only updates on a change, so screen readers do not repeat it.
+function setText(id, text) {
+  if (byId(id).textContent !== text) byId(id).textContent = text;
+}
+
+// Who is where: ticked and deleted are saved, unclear still needs AM or PM.
+function sortRows() {
+  const shifts = review.rows.filter(({ item }) => item.kind === "shift");
+  return {
+    ticked: shifts.filter((row) => row.ticked),
+    deleted: review.rows.filter((row) => row.deleteId),
+    unclear: review.rows.filter(({ item }) => needsHalf(item)),
+    unsaved: review.rows.filter((row) =>
+      needsHalf(row.item) || (row.item.kind === "shift" && !row.ticked && !row.isSaved)),
+    possible: shifts.filter((row) => !row.isSaved),
+  };
+}
+
+const unclearText = (count) => `${countShifts(count)} still ${count === 1 ? "needs" : "need"} AM or PM`;
+
 function updateReview() {
   for (const row of review.rows) row.update();
   review.updateAskAll?.();
-  const ticked = review.rows.filter((row) => row.ticked);
-  const deleted = review.rows.filter((row) => row.deleteId);
-  const minutes = ticked.reduce((sum, { item }) => sum + countedMinutes(item.shift), 0);
-  const count = `${ticked.length} ${ticked.length === 1 ? "shift" : "shifts"}`;
+  const { ticked, deleted, unclear, possible } = sortRows();
+  const total = addUp(ticked.map(shiftFromRow));
+  const hasAnswer = ticked.length + deleted.length > 0;
 
-  const total = `Ticked: ${count}, ${formatHours(minutes)}`;
-  // Only update on a change, so screen readers do not repeat it.
-  if (byId("review-total").textContent !== total) byId("review-total").textContent = total;
-  byId("review-save").textContent = `Save ${count}${deleted.length > 0 ? `, delete ${deleted.length}` : ""}`;
-  byId("review-save").disabled = ticked.length + deleted.length === 0;
+  setText("review-unclear", unclear.length > 0 ? unclearText(unclear.length) : "");
+  setText("review-hours", formatHours(total.minutes));
+  setText("review-pay", formatMoney(total.cents / 100));
+  byId("review-pay-row").hidden = ticked.length === 0;
+
+  const isPart = unclear.some(({ item }) => item.kind === "shift");
+  const save = isPart
+    ? `Save ${ticked.length} of ${countShifts(possible.length)}`
+    : `Save ${countShifts(ticked.length)}`;
+  byId("review-save").textContent = [
+    (ticked.length > 0 || deleted.length === 0) && save,
+    deleted.length > 0 && `${ticked.length > 0 ? "delete" : "Delete"} ${countShifts(deleted.length)}`,
+  ].filter(Boolean).join(", ");
+  byId("review-save").disabled = !hasAnswer;
+  // Nothing to save yet, so the question card is the only thing to do.
+  byId("review-save").hidden = !hasAnswer && (unclear.length > 0 || review.rows.length === 0);
 }
 
 byId("review-add").addEventListener("click", () => {
   openShiftForm(null, openScreen, review.workplace.id);
 });
 
-reviewForm.addEventListener("submit", (event) => {
+const describeRow = ({ item }) =>
+  describeShift(item.shift, item.noAmPm) + (item.kind === "removed" ? ", removed shift" : "");
+
+reviewForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const deleteIds = review.rows.map((row) => row.deleteId).filter(Boolean);
-  let shifts = data.shifts.filter((shift) => !deleteIds.includes(shift.id));
-  const savedIds = [];
-  for (const { ticked, item, replaced } of review.rows) {
-    if (!ticked) continue;
-    const shift = { ...replaced, ...item.shift, id: replaced?.id ?? newId() };
-    shift.rate = rateForShift(shift, replaced, review.workplace, todayText());
-    shifts = addOrReplace(shifts, shift);
-    savedIds.push(shift.id);
+  const { ticked, deleted, unclear, unsaved } = sortRows();
+  if (ticked.length + deleted.length === 0) return;
+  if (unclear.length > 0) {
+    const action = ticked.length > 0 ? "Save" : "Delete";
+    const count = countShifts(ticked.length || deleted.length);
+    const confirmed = await ask({
+      title: `${action} only ${count}?`,
+      text: `${unclearText(unclear.length)}:\n${unclear.map(describeRow).join("\n")}`,
+      yes: `${action} ${count}`,
+      no: "Go back",
+    });
+    if (!confirmed) return;
   }
-  if (!saveFromForm(reviewForm, { ...data, shifts })) return;
-  // The focus ends on the first new shift, if this screen shows it.
-  for (const id of [...savedIds].reverse()) showGroup(`shift-${id}`);
-  const count = savedIds.length;
-  tellSaved(
-    [count > 0 && `${count} ${count === 1 ? "shift" : "shifts"} saved.`,
-      deleteIds.length > 0 && `${deleteIds.length} deleted.`].filter(Boolean).join(" "),
-    savedIds.map(findShift)
-  );
+
+  const { workplace } = review;
+  const deletedShifts = deleted.map((row) => findShift(row.deleteId));
+  const saved = ticked.map(shiftFromRow);
+  const result = {
+    workplace, saved, deletedShifts,
+    replacedCount: ticked.filter((row) => row.replaced).length,
+    unsaved: unsaved.map((row) => describeRow(row) + (needsHalf(row.item) ? " (needs AM or PM)" : "")),
+  };
+  const shifts = saved.reduce(addOrReplace, data.shifts.filter((shift) => !deletedShifts.includes(shift)));
+  saveFromForm(reviewForm, { ...data, shifts }, () => showDone(result));
 });
+
+// ---------- Done ----------
+
+function showDone({ workplace, saved, deletedShifts, replacedCount, unsaved }) {
+  const parts = [
+    [saved.length - replacedCount, "added"], [replacedCount, "replaced"], [deletedShifts.length, "deleted"],
+  ].filter(([count]) => count > 0).map(([count, word]) => `${countShifts(count)} ${word}`);
+  byId("done-title").textContent = parts[0];
+  byId("done-also").textContent = parts.slice(1).join(", ");
+  byId("done-screen").style.setProperty("--place", colourHex(workplace));
+
+  // The first week with a new shift. The other weeks are only named.
+  const [first, ...others] = countByWeek(saved.length > 0 ? saved : deletedShifts);
+  const { monday } = first;
+  const shifts = data.shifts.filter(({ date }) => mondayOf(date) === monday)
+    .sort((a, b) => startOf(a) - startOf(b));
+  const total = addUp(shifts);
+  byId("done-week").textContent =
+    `Your week of ${formatWeek(monday)} now has ${countShifts(shifts.length)} and ${formatHours(total.minutes)}.`;
+  byId("done-planned").hidden = !total.includesPlanned;
+  renderWeek(byId("done-days"), byId("done-places"), { monday, shifts }, saved.map(({ id }) => id));
+  const names = others.map((week) => `${countShifts(week.count)} in ${formatWeek(week.monday)}`);
+  const verb = saved.length > 0 ? "saved" : "deleted";
+  byId("done-other-weeks").textContent = names.length > 0 ? `Also ${verb}: ${names.join(", ")}.` : "";
+
+  byId("done-unsaved").hidden = unsaved.length === 0;
+  byId("done-unsaved-list").replaceChildren(...unsaved.map((text) => element("li", text)));
+  replaceForms("done-screen");
+}
+
+byId("another-roster").addEventListener("click", () => openPasteForm(replaceScreen));
