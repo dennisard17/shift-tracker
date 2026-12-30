@@ -42,6 +42,23 @@ function formatHours(minutes) {
   return `${hours} ${hours === 1 ? "hour" : "hours"}`;
 }
 
+// ---------- Time choices ----------
+
+const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
+
+// 17 -> "17 (5 pm)"
+function hourLabel(hour) {
+  return `${hour} (${hour % 12 || 12} ${hour < 12 ? "am" : "pm"})`;
+}
+
+// The minutes to choose from. If a saved time has other minutes, such as
+// 10:10, they are added so the shift keeps its exact time.
+function minuteChoices(savedMinute) {
+  const choices = ["00", "15", "30", "45"];
+  if (savedMinute && !choices.includes(savedMinute)) choices.push(savedMinute);
+  return choices.sort();
+}
+
 // ---------- Dates ----------
 
 // Today in the user's own time zone, as "YYYY-MM-DD".
@@ -212,8 +229,8 @@ function checkShift(input, workplaces) {
   }
 
   const { rosteredStart: start, rosteredEnd: end } = input;
-  if (!isTime(start)) add("rosteredStart", "Enter a full start time.");
-  if (!isTime(end)) add("rosteredEnd", "Enter a full end time.");
+  if (!isTime(start)) add("rosteredStart", "Choose a start time.");
+  if (!isTime(end)) add("rosteredEnd", "Choose an end time.");
   if (isTime(start) && isTime(end)) {
     if (start === end) {
       add("rosteredEnd", "The start and end times cannot be the same.");

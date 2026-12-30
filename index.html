@@ -78,8 +78,16 @@
       </label>
       <fieldset>
         <legend>Rostered time</legend>
-        <label>Start <input name="rosteredStart" type="time"></label>
-        <label>End <input name="rosteredEnd" type="time"></label>
+        <div class="time" role="group" aria-label="Start time">
+          <span>Start</span>
+          <label>Hour <select name="rosteredStartHour"></select></label>
+          <label>Minute <select name="rosteredStartMinute"></select></label>
+        </div>
+        <div class="time" role="group" aria-label="End time">
+          <span>End</span>
+          <label>Hour <select name="rosteredEndHour"></select></label>
+          <label>Minute <select name="rosteredEndMinute"></select></label>
+        </div>
       </fieldset>
       <p class="hint">Finished at a different time? Edit the shift.</p>
       <p class="hint">If the end time is earlier than the start time, the shift ends the next day.</p>

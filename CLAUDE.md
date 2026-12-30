@@ -13,6 +13,8 @@
 - Add, edit and delete shifts. Each has a workplace, date, rostered
   start/end and unpaid break. If a shift finished at a different time,
   the user edits the shift.
+- Start and end minutes are 00, 15, 30 or 45. A saved shift with other
+  minutes keeps them unless the user changes them.
 - Shifts that end after midnight must work. Count them on the date they
   start.
 
