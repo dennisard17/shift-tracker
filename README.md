@@ -4,6 +4,7 @@ One dashboard for casual shifts, hours and estimated pay
 ## What works now
 - Add, edit and delete workplaces and shifts.
 - Set a weekday rate for each workplace, and Saturday and Sunday rates if they are different.
+- Paste a roster message, check the shifts found, then save them.
 - See shifts grouped by week. Past weeks are grouped by month.
 - See the hours and estimated pay before tax for each shift, week and month. They use rostered times.
 - When a rate changes, choose if it is for today and later only, or for all shifts.
@@ -15,8 +16,9 @@ Download or clone the repo, then open `index.html` in a browser. There is nothin
 Open `tests.html` to run the tests for the hour rules.
 
 ## Your data
-Data is saved only in the browser you use. It is not sent anywhere. Clearing the browser's site data deletes it.
+Data is saved only in the browser you use. Pasted roster messages are not saved. It is not sent anywhere. Clearing the browser's site data deletes it.
 
 ## Known limitations
+- Pasted rosters are read with fixed rules, so some message formats are not found. Always check the review.
 - Evening rates, allowances and public holidays are not included in the estimated pay.
 - Daylight saving is not counted. A shift that runs through a clock change can be 1 hour too long or too short.

@@ -26,7 +26,10 @@
     <section aria-labelledby="shifts-title">
       <div class="section-head">
         <h2 id="shifts-title">Shifts</h2>
-        <button type="button" id="add-shift" class="primary">Add shift</button>
+        <div class="head-buttons">
+          <button type="button" id="paste-roster">Paste roster</button>
+          <button type="button" id="add-shift" class="primary">Add shift</button>
+        </div>
       </div>
       <p class="hint">All amounts are estimated pay before tax.</p>
       <div id="shift-list"></div>
@@ -60,6 +63,20 @@
           <input name="sundayRate" type="number" min="0" step="any" inputmode="decimal" placeholder="Optional">
         </label>
         <p class="hint">Leave Saturday or Sunday empty to use the weekday rate. Evening rates, allowances and public holidays are not included yet.</p>
+      </fieldset>
+      <fieldset>
+        <legend>For pasted rosters (optional)</legend>
+        <label>Usual break (minutes)
+          <input name="usualBreak" type="number" min="0" step="1" inputmode="numeric" placeholder="0">
+        </label>
+        <label>Usual shift time
+          <select name="usualTime">
+            <option value="">Not set</option>
+            <option value="day">Day</option>
+            <option value="evening">Evening</option>
+          </select>
+        </label>
+        <p class="hint">The usual shift time is used when a message has no am or pm.</p>
       </fieldset>
       <ul class="error" role="alert" hidden></ul>
       <div class="buttons">
@@ -104,6 +121,37 @@
     </form>
   </dialog>
 
+  <dialog id="paste-dialog" aria-label="Paste roster">
+    <form id="paste-form" novalidate>
+      <h2>Paste roster</h2>
+      <label>Workplace
+        <select name="workplaceId"></select>
+      </label>
+      <label>Roster message
+        <textarea name="message" rows="7" autocomplete="off"></textarea>
+      </label>
+      <p class="hint">You check every shift before it is saved. The message itself is not saved.</p>
+      <ul class="error" role="alert" hidden></ul>
+      <div class="buttons">
+        <button type="button" data-close>Cancel</button>
+        <button type="submit" class="primary">Find shifts</button>
+      </div>
+    </form>
+
+    <form id="review-form" novalidate hidden>
+      <h2 id="review-title" tabindex="-1"></h2>
+      <p id="review-empty">No shifts to add were found in this message. You can add the shift yourself.</p>
+      <div id="review-list"></div>
+      <p id="review-total" role="status"></p>
+      <ul class="error" role="alert" hidden></ul>
+      <div class="buttons">
+        <button type="button" id="review-back">Back</button>
+        <button type="button" id="review-add">Add shift</button>
+        <button type="submit" id="review-save" class="primary"></button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="ask-dialog" aria-labelledby="ask-title" aria-describedby="ask-text">
     <h2 id="ask-title"></h2>
     <p id="ask-text"></p>
@@ -119,6 +167,8 @@
   </dialog>
 
   <script src="hours.js"></script>
+  <script src="roster.js"></script>
   <script src="app.js"></script>
+  <script src="paste.js"></script>
 </body>
 </html>

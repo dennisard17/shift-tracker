@@ -15,6 +15,7 @@
   <ol id="results"></ol>
 
   <script src="hours.js"></script>
+  <script src="roster.js"></script>
   <script>
     let failed = 0;
     let total = 0;
@@ -173,10 +174,136 @@
     };
     const migrated = migrateData(old);
     check("Old rate becomes the weekday rate", migrated.workplaces,
-      [{ id: "w1", name: "Example Cafe", weekdayRate: 30, saturdayRate: null, sundayRate: null }]);
+      [{ usualBreak: null, usualTime: null, id: "w1", name: "Example Cafe",
+        weekdayRate: 30, saturdayRate: null, sundayRate: null }]);
     check("Old shifts are not changed", migrated.shifts, old.shifts);
     check("Migrating again changes nothing", migrateData(migrated), migrated);
-    check("Data from a newer app is not readable", isReadable({ ...migrated, version: 3 }), false);
+    check("Data from a newer app is not readable", isReadable({ ...migrated, version: 4 }), false);
+    const version2 = { version: 2, workplaces: [cafe], shifts: old.shifts };
+    check("Version 2 data gets the new empty settings", migrateData(version2),
+      { version: 3, workplaces: [{ usualBreak: null, usualTime: null, ...cafe }], shifts: old.shifts });
+
+    // Pasted rosters. Made-up messages only.
+    const SUN10 = "2027-01-10";
+    // Reads a message like the review does. Returns short text for each item:
+    // [x] is ticked, [ ] is not ticked, "open" and "removed" are never added.
+    const review = (message, { day = SUN10, usual = "evening", savedShifts = [], usualBreak = 0 } = {}) => {
+      const { found, unread } = parseRoster(message, day, usual);
+      for (const item of found) {
+        item.action = "";
+        item.shift = { ...item.shift, workplaceId: "w1", breakMinutes: breakFromMessage(item) ?? usualBreak };
+      }
+      const mine = found.filter((item) => item.kind === "shift");
+      let minutes = 0;
+      const lines = found.map((item) => {
+        const { date, rosteredStart, rosteredEnd } = item.shift;
+        const when = `${date} ${rosteredStart}-${rosteredEnd}`;
+        if (item.kind !== "shift") return `${item.kind} ${when}`;
+        const result = checkFound(item, mine, savedShifts, [cafe]);
+        if (result.isClean) minutes += countedMinutes(item.shift);
+        return `[${result.isClean ? "x" : " "}] ${when}` +
+          [...item.notes, ...result.warnings, ...(result.isSaved ? ["Already added"] : [])]
+            .map((note) => ` | ${note}`).join("");
+      });
+      return [...lines, ...unread.map(({ text }) => `unread ${text}`), `${minutes / 60} hours`];
+    };
+    const savedFrom = (message) => parseRoster(message, SUN10, "evening").found
+      .map((item, i) => ({ ...item.shift, id: `s${i}`, workplaceId: "w1", breakMinutes: 0, rate: 30 }));
+    const oneLine = (message) => message.replaceAll("\n", " ");
+
+    const M1 = "Roster for 15 Jan\nFriday 6:30-9:30";
+    const M2 = `${M1}\nRoster for 22 Jan\nFriday 5:30-9:00\nHours possibly extended`;
+    const M4 = "You have 2 Shifts between Mon 11 Jan - Sun 17 Jan at Example Group\n" +
+      "Thu 14 Jan 5pm - 10pm 5.0 hrs Kitchen @ Example Hotel\n" +
+      "Sun 17 Jan 5pm - 10pm 5.0 hrs Kitchen @ Example Hotel";
+    const M5 = "Your shifts for the week Mon, 11 Jan 2027 - Sun, 17 Jan 2027\n" +
+      "Tuesday, 12 JAN 04:00 pm - 10:30 pm Kitchen Hand\n" +
+      "Friday, 15 JAN 11:00 am - 11:00 pm Kitchen Hand";
+    const M6 = "Open shifts available for claim\nWednesday, 13 JAN 05:00 pm - 10:00 pm Floor";
+    const M7 = "Removed Shifts\nTue, 12 Jan 4:00pm - 10:30pm";
+    const M15 = "Roster for 15-16 Jan\nFriday 6:00-10:30\nSaturday 6:00-9:30";
+    const R4 = ["[x] 2027-01-14 17:00-22:00", "[x] 2027-01-17 17:00-22:00", "10 hours"];
+    const R5 = ["[x] 2027-01-12 16:00-22:30", "[x] 2027-01-15 11:00-23:00", "18.5 hours"];
+    const R6 = ["open 2027-01-13 17:00-22:00", "0 hours"];
+    const R7 = ["removed 2027-01-12 16:00-22:30", "0 hours"];
+    const R15 = ["[x] 2027-01-15 18:00-22:30", "[x] 2027-01-16 18:00-21:30", "8 hours"];
+
+    check("Roster 1: evening times", review(M1), ["[x] 2027-01-15 18:30-21:30", "3 hours"]);
+    check("Roster 2: two messages, one note", review(M2),
+      ["[x] 2027-01-15 18:30-21:30", "[x] 2027-01-22 17:30-21:00 | Hours possibly extended", "6.5 hours"]);
+    check("Roster 3: weekday does not match", review("Roster for 16 Jan\nFriday 5:30-9:00"),
+      ["[ ] 2027-01-16 17:30-21:00 | 16 Jan 2027 is a Saturday, but the message says Friday.", "0 hours"]);
+    check("Roster 4: week range is not a shift", review(M4), R4);
+    check("Roster 5: am and pm", review(M5), R5);
+    check("Roster 6: open shift", review(M6), R6);
+    check("Roster 7: removed shift", review(M7), R7);
+    check("Roster 8: tests 4 to 7 on one line each", [M4, M5, M6, M7].map((m) => review(oneLine(m))), [R4, R5, R6, R7]);
+    check("Roster 8: tests 4 to 7 all on one line", review(oneLine([M4, M5, M6, M7].join(" "))), [
+      ...R4.slice(0, 2),
+      "[ ] 2027-01-12 16:00-22:30 | The paste also lists this shift as removed.",
+      R5[1], R6[0], R7[0], "22 hours",
+    ]);
+    check("Roster 9: closest year", review("Sun 3 Jan 5pm - 10pm", { day: "2026-12-28" }),
+      ["[x] 2027-01-03 17:00-22:00", "5 hours"]);
+    check("Roster 10: already added", review(M4, { savedShifts: savedFrom(M4) }),
+      ["[ ] 2027-01-14 17:00-22:00 | Already added", "[ ] 2027-01-17 17:00-22:00 | Already added", "0 hours"]);
+    check("Roster 11: a new message ends the open section", review(`${M6}\n${M1}`),
+      ["open 2027-01-13 17:00-22:00", "[x] 2027-01-15 18:30-21:30", "3 hours"]);
+    check("Roster 12: break from the hours", review("Fri 15 Jan 5pm - 10:30pm 5.0 hrs", { usualBreak: 45 }),
+      ["[x] 2027-01-15 17:00-22:30", "5 hours"]);
+    check("Roster 13: day/month", review("Fri 15/1 5pm-10pm"),
+      ["[x] 2027-01-15 17:00-22:00 | Read as 15 January", "5 hours"]);
+    check("Roster 13: day/month with the wrong weekday", review("Fri 16/1 5pm-10pm"), [
+      "[ ] 2027-01-16 17:00-22:00 | Read as 16 January | 16 Jan 2027 is a Saturday, but the message says Friday.",
+      "0 hours",
+    ]);
+    check("Roster 15: weekdays in a range", review(M15), R15);
+    check("Roster 16: range over two months",
+      review("Roster for 30 Jan-1 Feb\nSaturday 6:00-9:30\nMonday 5:30-9:00"),
+      ["[x] 2027-01-30 18:00-21:30", "[x] 2027-02-01 17:30-21:00", "7 hours"]);
+    check("Roster 17: weekday not in the range", review("Roster for 15-16 Jan\nSunday 6:00-9:00"),
+      ["[ ]  18:00-21:00 | Sunday is not in 15 Jan - 16 Jan. Choose the date.", "0 hours"]);
+    check("Roster 18: range on one line", review(oneLine(M15)), R15);
+
+    check("Range over two years", review("Roster for 31 Dec-2 Jan\nSaturday 6:00-9:00"),
+      ["[x] 2027-01-02 18:00-21:00", "3 hours"]);
+    check("Range over two years, seen in July",
+      readRange(findPieces("31 Dec-2 Jan")[0], "2027-07-05"), { start: "2027-12-31", end: "2028-01-02" });
+    check("Range with one year at the end",
+      readRange(findPieces("28 Dec - 3 Jan 2027")[0], "2027-07-05"), { start: "2026-12-28", end: "2027-01-03" });
+    check("Weekday twice in a long range", review("Roster for 11-22 Jan\nFriday 6:00-9:00"),
+      ["[ ]  18:00-21:00 | Friday is in 11 Jan - 22 Jan more than once. Choose the date.", "0 hours"]);
+    check("Range with day/month", review("Roster 15/1-16/1\nSat 6:00-9:00"),
+      ["[x] 2027-01-16 18:00-21:00", "3 hours"]);
+    check("Not a real date", review("Fri 31/2 5pm-10pm"), ["unread Fri 31/2", "unread 5pm-10pm", "0 hours"]);
+    check("No usual time: the user chooses", review(M1, { usual: null }),
+      ['[ ] 2027-01-15 - | The message says "6:30-9:30" without am or pm. Choose the times.', "0 hours"]);
+    check("Usual time is day", review("Fri 15 Jan 9-5", { usual: "day" }), ["[x] 2027-01-15 09:00-17:00", "8 hours"]);
+    check("24-hour times", review("Fri 15 Jan 0600-1400, Sat 16 Jan 9:00-17:00"),
+      ["[x] 2027-01-15 06:00-14:00", "[x] 2027-01-16 09:00-17:00", "16 hours"]);
+    check("One am or pm is enough", review("Fri 15 Jan 11-3pm, Sat 16 Jan 6pm-1"),
+      ["[x] 2027-01-15 11:00-15:00", "[x] 2027-01-16 18:00-01:00", "11 hours"]);
+    check("Long dashes and unusual spaces", review("Fri 15 Jan 5\u202fpm \u2013 10\u202fpm"),
+      ["[x] 2027-01-15 17:00-22:00", "5 hours"]);
+    check("Hours that do not fit", review("Fri 15 Jan 5pm-10pm 3 hrs"),
+      ["[ ] 2027-01-15 17:00-22:00 | The message says 3 hours, but these times are 5 hours.", "0 hours"]);
+    check("Longer than 12 hours", review("Fri 15 Jan 5am-10pm"),
+      ["[ ] 2027-01-15 05:00-22:00 | This shift is 17 hours. Is that right?", "0 hours"]);
+    check("Cancelled after the shift", review("Your shift on Fri 15 Jan 5pm-10pm has been cancelled"),
+      ["removed 2027-01-15 17:00-22:00", "0 hours"]);
+    check("Cancelled on the next line", review("Fri 15 Jan 5pm-10pm\nCancelled"),
+      ['[ ] 2027-01-15 17:00-22:00 | The message says "Cancelled" after this shift.', "0 hours"]);
+    check("Open shift in brackets", review("Fri 15 Jan 5pm-10pm (open shift)"), ["open 2027-01-15 17:00-22:00", "0 hours"]);
+    check("Your shifts are available is not an open shift",
+      review("Your shifts are now available\nFri 15 Jan 5pm-10pm"), ["[x] 2027-01-15 17:00-22:00", "5 hours"]);
+    check("Times before dates are not trusted", review("5pm-10pm Fri 15 Jan, 6pm-9pm Sat 16 Jan"), [
+      "[ ] 2027-01-15 18:00-21:00 | A time before this one has no date. Check that this date and time belong together.",
+      "unread 5pm-10pm", "unread Sat 16 Jan", "0 hours",
+    ]);
+    check("Same date with other times needs a choice",
+      review("Thu 14 Jan 6pm-10pm", { savedShifts: savedFrom(M4) }), ["[ ] 2027-01-14 18:00-22:00", "0 hours"]);
+    check("The same message twice in one paste", review(`${M4}\n${M4}`), R4);
+    check("Nothing found", review("See you at 5 people on level 2-3"), ["0 hours"]);
 
     // Input checks
     check("Good shift has no errors", errorFields({}), []);
@@ -192,6 +319,7 @@
     check("Missing name and weekday rate", workplaceErrors({ name: "", weekdayRate: "" }), ["name", "weekdayRate"]);
     check("Zero Saturday rate", workplaceErrors({ saturdayRate: "0" }), ["saturdayRate"]);
     check("Too many decimals", workplaceErrors({ sundayRate: "30.12345" }), ["sundayRate"]);
+    check("Negative usual break", workplaceErrors({ usualBreak: "-5" }), ["usualBreak"]);
     check("Name already used", workplaceErrors({ name: "example cafe" }), ["name"]);
     check("Editing can keep the same name", workplaceErrors({ name: "Example Cafe" }, "w1"), []);
 

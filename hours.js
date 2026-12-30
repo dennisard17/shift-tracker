@@ -209,22 +209,31 @@ function formatMoney(amount, maxDecimals = 2) {
 
 // ---------- Saved data ----------
 
-const DATA_VERSION = 2;
+const DATA_VERSION = 3;
 
-// Version 1 had no version number and one rate per workplace.
-// Version 2 has weekday, Saturday and Sunday rates.
-// Returns the same data if it is already version 2.
+// Each step changes data from one version to the next. Shifts stay the same.
+const MIGRATIONS = {
+  // Version 1 had no version number and one rate per workplace.
+  // Version 2 has weekday, Saturday and Sunday rates.
+  1: (workplace) => {
+    if ("weekdayRate" in workplace) return workplace;
+    const { rate, ...rest } = workplace;
+    return { ...rest, weekdayRate: rate, saturdayRate: null, sundayRate: null };
+  },
+  // Version 3 has a usual break and a usual shift time for pasted rosters.
+  2: (workplace) => ({ usualBreak: null, usualTime: null, ...workplace }),
+};
+
+const versionOf = (saved) => saved.version ?? 1;
+
+// Returns the same data if it already has the newest version.
 function migrateData(saved) {
   if (saved.version === DATA_VERSION) return saved;
-  return {
-    version: DATA_VERSION,
-    workplaces: saved.workplaces.map((workplace) => {
-      if ("weekdayRate" in workplace) return workplace;
-      const { rate, ...rest } = workplace;
-      return { ...rest, weekdayRate: rate, saturdayRate: null, sundayRate: null };
-    }),
-    shifts: saved.shifts,
-  };
+  let { workplaces } = saved;
+  for (let version = versionOf(saved); version < DATA_VERSION; version += 1) {
+    workplaces = workplaces.map(MIGRATIONS[version]);
+  }
+  return { ...saved, version: DATA_VERSION, workplaces };
 }
 
 // True if this app knows how to read the data.
@@ -232,7 +241,7 @@ function isReadable(saved) {
   return (
     Array.isArray(saved?.workplaces) &&
     Array.isArray(saved.shifts) &&
-    (saved.version === undefined || saved.version === DATA_VERSION)
+    (versionOf(saved) === DATA_VERSION || versionOf(saved) in MIGRATIONS)
   );
 }
 
@@ -265,6 +274,11 @@ function checkWorkplace(input, workplaces, editingId) {
   else add("weekdayRate", "Enter a weekday rate.");
   if (input.saturdayRate) checkRate("saturdayRate", "Saturday");
   if (input.sundayRate) checkRate("sundayRate", "Sunday");
+
+  const usualBreak = Number(input.usualBreak || 0);
+  if (!Number.isInteger(usualBreak) || usualBreak < 0) {
+    add("usualBreak", "The usual break must be a whole number of minutes, 0 or more.");
+  }
   return errors;
 }
 

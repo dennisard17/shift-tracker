@@ -2,7 +2,9 @@
 // User input is always shown with textContent, never as HTML.
 
 const STORAGE_KEY = "shift-tracker";
-const BACKUP_KEY = "shift-tracker-backup-v1"; // old data, never changed again
+// Each old version has its own backup, for example "shift-tracker-backup-v1".
+// A backup is never changed again.
+const backupKey = (version) => `shift-tracker-backup-v${version}`;
 const byId = (id) => document.getElementById(id);
 
 // ---------- Saved data ----------
@@ -29,7 +31,8 @@ function loadData() {
   if (saved.version === DATA_VERSION) return;
   try {
     // Backup first. If it fails, the old data stays as it is.
-    if (localStorage.getItem(BACKUP_KEY) === null) localStorage.setItem(BACKUP_KEY, text);
+    const key = backupKey(versionOf(saved));
+    if (localStorage.getItem(key) === null) localStorage.setItem(key, text);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   } catch {
     canSave = false;
@@ -350,6 +353,8 @@ function openWorkplaceForm(id = null) {
     form.elements.name.value = workplace.name;
     // An empty rate is null, and null shows as an empty field.
     for (const type of DAY_TYPES) form.elements[`${type}Rate`].value = workplace[`${type}Rate`];
+    form.elements.usualBreak.value = workplace.usualBreak;
+    form.elements.usualTime.value = workplace.usualTime ?? "";
   }
   byId("workplace-dialog").showModal();
 }
@@ -360,6 +365,8 @@ function readWorkplaceForm() {
   const { elements } = byId("workplace-form");
   const input = { name: readField(elements.name) };
   for (const type of DAY_TYPES) input[`${type}Rate`] = readField(elements[`${type}Rate`]);
+  input.usualBreak = readField(elements.usualBreak);
+  input.usualTime = elements.usualTime.value;
   return input;
 }
 
@@ -379,6 +386,8 @@ byId("workplace-form").addEventListener("submit", async (event) => {
     const rate = input[`${type}Rate`];
     workplace[`${type}Rate`] = rate ? Number(rate) : null;
   }
+  workplace.usualBreak = input.usualBreak ? Number(input.usualBreak) : null;
+  workplace.usualTime = input.usualTime || null;
 
   let shifts = data.shifts;
   const changes = old ? findRateChanges(old, workplace) : [];
@@ -439,42 +448,52 @@ async function deleteWorkplace(id) {
 const SHIFT_FIELDS = ["workplaceId", "date", "breakMinutes"];
 const TIME_FIELDS = ["rosteredStart", "rosteredEnd"];
 
-// Fills the hour and minute dropdowns. Without a time, the hour is empty and
+// Fills an hour and a minute dropdown. Without a time, the hour is empty and
 // the minute is 00.
-function fillTime(form, field, time = "") {
+function fillTime(hourSelect, minuteSelect, time) {
   const [hour = "", minute = "00"] = time ? time.split(":") : [];
   const hours = HOURS.map((h) => new Option(hourLabel(h), String(h).padStart(2, "0")));
   const minutes = minuteChoices(minute).map((m) => new Option(m, m));
-  form.elements[`${field}Hour`].replaceChildren(new Option("Choose", ""), ...hours);
-  form.elements[`${field}Minute`].replaceChildren(...minutes);
-  form.elements[`${field}Hour`].value = hour;
-  form.elements[`${field}Minute`].value = minute;
+  hourSelect.replaceChildren(new Option("Choose", ""), ...hours);
+  minuteSelect.replaceChildren(...minutes);
+  hourSelect.value = hour;
+  minuteSelect.value = minute;
 }
 
 // "17" and "30" -> "17:30". Returns "" if no hour is chosen.
-function readTime(form, field) {
-  const hour = form.elements[`${field}Hour`].value;
-  return hour && `${hour}:${form.elements[`${field}Minute`].value}`;
+function readTime(hourSelect, minuteSelect) {
+  return hourSelect.value && `${hourSelect.value}:${minuteSelect.value}`;
+}
+
+const timeSelects = (form, field) =>
+  [form.elements[`${field}Hour`], form.elements[`${field}Minute`]];
+
+function fillWorkplaces(select) {
+  const options = data.workplaces.map((workplace) => new Option(workplace.name, workplace.id));
+  select.replaceChildren(new Option("Choose a workplace", ""), ...options);
+  if (data.workplaces.length === 1) select.value = data.workplaces[0].id;
+}
+
+// Returns true if there is a workplace. If not, it tells the user to add one.
+function hasWorkplace() {
+  if (data.workplaces.length > 0) return true;
+  ask({ title: "Add a workplace first", text: "Every shift needs a workplace.", yes: "OK" });
+  return false;
 }
 
 function openShiftForm(id = null) {
-  if (data.workplaces.length === 0) {
-    ask({ title: "Add a workplace first", text: "Every shift needs a workplace.", yes: "OK" });
-    return;
-  }
+  if (!hasWorkplace()) return;
   const form = byId("shift-form");
   const shift = findShift(id);
   editingId = id;
   form.reset(); // also clears old error messages
   byId("shift-dialog-title").textContent = shift ? "Edit shift" : "Add shift";
 
-  const options = data.workplaces.map((workplace) => new Option(workplace.name, workplace.id));
-  form.elements.workplaceId.replaceChildren(new Option("Choose a workplace", ""), ...options);
-  if (data.workplaces.length === 1) form.elements.workplaceId.value = data.workplaces[0].id;
+  fillWorkplaces(form.elements.workplaceId);
   if (shift) {
     for (const field of SHIFT_FIELDS) form.elements[field].value = shift[field];
   }
-  for (const field of TIME_FIELDS) fillTime(form, field, shift?.[field]);
+  for (const field of TIME_FIELDS) fillTime(...timeSelects(form, field), shift?.[field]);
   byId("shift-dialog").showModal();
 }
 
@@ -484,7 +503,7 @@ function readShiftForm() {
   const form = byId("shift-form");
   const input = {};
   for (const field of SHIFT_FIELDS) input[field] = readField(form.elements[field]);
-  for (const field of TIME_FIELDS) input[field] = readTime(form, field);
+  for (const field of TIME_FIELDS) input[field] = readTime(...timeSelects(form, field));
   return input;
 }
 
