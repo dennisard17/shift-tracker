@@ -114,6 +114,7 @@ function render() {
   renderShifts(groups);
   renderMonth();
   renderLimit();
+  renderEarnings();
   renderWorkplaces();
   shownState = currentState();
 }

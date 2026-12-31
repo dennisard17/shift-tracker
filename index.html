@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#101418">
   <meta name="color-scheme" content="dark">
   <title>Shift Tracker</title>
-  <link rel="stylesheet" href="style.css?v=22">
+  <link rel="stylesheet" href="style.css?v=23">
 </head>
 <body>
   <p id="storage-error" class="error" role="alert" hidden></p>
@@ -14,7 +14,7 @@
   <main id="home-screen" class="screen">
     <header class="screen-head">
       <h1 tabindex="-1">Shift Tracker</h1>
-      <button type="button" id="open-workplaces" class="pill">Workplaces</button>
+      <button type="button" id="open-settings" class="pill">Settings</button>
     </header>
 
     <div id="limit-over"></div>
@@ -31,9 +31,6 @@
         <p><span id="week-pay" class="big-number"></span> <span class="hint">Estimated pay before tax</span></p>
         <p><span id="week-hours" class="big-number"></span> <span id="week-hours-note" class="hint"></span></p>
       </div>
-      <button type="button" id="open-month" class="link-row">See the whole month
-        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M7 4l5 5-5 5"/></svg>
-      </button>
     </section>
 
     <section id="later" aria-labelledby="later-title">
@@ -41,27 +38,17 @@
       <div id="later-list"></div>
     </section>
 
-    <div id="limit">
-      <div id="limit-now"></div>
-      <button type="button" id="open-limit" class="link-row"><span id="limit-link"></span>
-        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M7 4l5 5-5 5"/></svg>
-      </button>
-    </div>
+    <div id="limit-now"></div>
 
     <footer>
       <p>Your data is saved only in this browser.</p>
       <p>© 2026 ArdSolutions</p>
     </footer>
-
-    <div class="bottom-bar">
-      <p id="saved-note" class="saved-note" role="status"></p>
-      <button type="button" id="add-shifts" class="primary big">Add shifts</button>
-    </div>
   </main>
 
   <main id="shifts-screen" class="screen" hidden>
     <header class="screen-head">
-      <button type="button" class="back" data-back>Back</button>
+      <span class="screen-name">Calendar</span>
       <div class="view-switch" role="group" aria-label="View">
         <button type="button" id="show-month" aria-pressed="true">Month</button>
         <button type="button" id="show-list" aria-pressed="false">List</button>
@@ -101,10 +88,6 @@
           <button type="button" id="add-on-day"></button>
         </div>
       </section>
-      <div class="bottom-bar">
-        <p id="month-note" class="saved-note" role="status"></p>
-        <button type="button" id="month-add-shifts" class="primary big">Add shifts</button>
-      </div>
     </div>
 
     <div id="list-view" class="view" hidden>
@@ -112,6 +95,66 @@
       <p class="hint">All amounts are estimated pay before tax. Evening rates, allowances and public holidays are not included yet.</p>
       <div id="shift-list"></div>
     </div>
+  </main>
+
+  <main id="earnings-screen" class="screen" hidden>
+    <header class="screen-head">
+      <h1 tabindex="-1">Earnings</h1>
+      <div class="view-switch" role="group" aria-label="View">
+        <button type="button" id="earnings-week" aria-pressed="false">Week</button>
+        <button type="button" id="earnings-month" aria-pressed="true">Month</button>
+      </div>
+    </header>
+    <div>
+      <div class="month-head">
+        <h2 id="period-title" aria-live="polite"></h2>
+        <button type="button" id="previous-period">
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 18 18"><path d="M11 4L6 9l5 5"/></svg>
+        </button>
+        <button type="button" id="next-period">
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 18 18"><path d="M7 4l5 5-5 5"/></svg>
+        </button>
+      </div>
+      <p class="period-total"><span id="period-pay"></span> <span id="period-hours"></span></p>
+      <p class="period-split hint"><span id="period-pay-split"></span> <span id="period-hours-split"></span></p>
+    </div>
+    <div id="compare" class="card">
+      <p id="compare-text"></p>
+      <p id="compare-periods" class="hint"></p>
+    </div>
+    <section aria-labelledby="bars-title">
+      <div class="row">
+        <h2 id="bars-title">Over time</h2>
+        <div class="view-switch" role="group" aria-label="Show in the bars">
+          <button type="button" id="bars-pay" aria-pressed="true">Pay</button>
+          <button type="button" id="bars-hours" aria-pressed="false">Hours</button>
+        </div>
+      </div>
+      <div id="bars"></div>
+      <p id="bars-legend" class="hint" aria-hidden="true">
+        <span><span class="earned"></span>Earned</span> <span><span class="planned"></span>Planned</span>
+      </p>
+    </section>
+    <section id="averages" aria-labelledby="averages-title">
+      <h2 id="averages-title">Average per hour</h2>
+      <ul id="average-list"></ul>
+    </section>
+    <p class="hint">Estimated pay before tax, from rostered hours.</p>
+  </main>
+
+  <main id="settings-screen" class="screen" hidden>
+    <header class="screen-head"><button type="button" class="back" data-back>Back</button></header>
+    <h1 class="title" tabindex="-1">Settings</h1>
+    <div class="lines">
+      <button type="button" id="open-workplaces" class="link-row">Workplaces
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M7 4l5 5-5 5"/></svg>
+      </button>
+      <button type="button" id="open-limit" class="link-row">Work hour limit
+        <span id="limit-state" class="muted"></span>
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M7 4l5 5-5 5"/></svg>
+      </button>
+    </div>
+    <p id="settings-note" class="saved-note" role="status"></p>
   </main>
 
   <main id="workplaces-screen" class="screen" hidden>
@@ -293,6 +336,24 @@
     </div>
   </main>
 
+  <div id="tabs">
+    <div id="add-area">
+      <p id="tab-note" class="saved-note" role="status"></p>
+      <button type="button" id="add-shifts" class="primary">Add shifts</button>
+    </div>
+    <nav aria-label="Main">
+      <button type="button" data-tab="home-screen" aria-current="page">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d="M3 9l7-6 7 6v8H3z"/></svg>Home
+      </button>
+      <button type="button" data-tab="shifts-screen">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d="M3 5h14v12H3zM3 9h14M7 3v4M13 3v4"/></svg>Calendar
+      </button>
+      <button type="button" data-tab="earnings-screen">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d="M4 17v-5M10 17V4M16 17V9"/></svg>Earnings
+      </button>
+    </nav>
+  </div>
+
   <dialog id="ask-dialog" aria-labelledby="ask-title" aria-describedby="ask-text">
     <h2 id="ask-title"></h2>
     <p id="ask-text"></p>
@@ -307,19 +368,21 @@
     </div>
   </dialog>
 
-  <script src="hours.js?v=22"></script>
-  <script src="week.js?v=22"></script>
-  <script src="month.js?v=22"></script>
-  <script src="limit.js?v=22"></script>
-  <script src="roster.js?v=22"></script>
-  <script src="screens.js?v=22"></script>
-  <script src="app.js?v=22"></script>
-  <script src="controls.js?v=22"></script>
-  <script src="shift-form.js?v=22"></script>
-  <script src="home.js?v=22"></script>
-  <script src="calendar.js?v=22"></script>
-  <script src="limit-screen.js?v=22"></script>
-  <script src="paste.js?v=22"></script>
-  <script src="start.js?v=22"></script>
+  <script src="hours.js?v=23"></script>
+  <script src="week.js?v=23"></script>
+  <script src="month.js?v=23"></script>
+  <script src="limit.js?v=23"></script>
+  <script src="earnings.js?v=23"></script>
+  <script src="roster.js?v=23"></script>
+  <script src="screens.js?v=23"></script>
+  <script src="app.js?v=23"></script>
+  <script src="controls.js?v=23"></script>
+  <script src="shift-form.js?v=23"></script>
+  <script src="home.js?v=23"></script>
+  <script src="calendar.js?v=23"></script>
+  <script src="limit-screen.js?v=23"></script>
+  <script src="earnings-screen.js?v=23"></script>
+  <script src="paste.js?v=23"></script>
+  <script src="start.js?v=23"></script>
 </body>
 </html>

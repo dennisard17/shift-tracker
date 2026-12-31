@@ -48,11 +48,15 @@
 - Every week and month shows its total hours and estimated pay. Titles
   show the year.
 
+- Three tabs at the bottom: Home, Calendar and Earnings. They and the
+  floating "Add shifts" button (Home and Calendar) show only there.
+- Changing tabs is not a back step. Back from Calendar or Earnings goes to
+  Home. Each tab remembers its position (see openTab in screens.js).
 - Home shows, from top to bottom: next shift, this week in seven columns,
-  pay and hours, "See the whole month", later this week, and the work
-  hour limit.
-- The whole month has a Month / List switch. Month opens first. Saving,
-  deleting and going back keep the same month and day.
+  pay and hours, later this week, and the work hour limit.
+- "Settings" on home has Workplaces and Work hour limit.
+- Calendar has a Month / List switch. Month opens first. Saving, deleting
+  and going back keep the same month and day.
 - Month counts a shift on its start date. List groups whole weeks, so its
   month titles say "Weeks starting in December 2026". Never show two
   different totals with the same name.
@@ -61,6 +65,21 @@
   "Saturday's shift ends at 06:00".
 - The week view shows at least 07:00 to 23:00 and gets longer only when a
   shift needs it. A shift past midnight stays on the day it starts.
+
+## Earnings
+- Month or week: total pay and hours, then earned and planned. A shift is
+  earned only after it ends. A month has the same total as Calendar.
+- Average per hour is pay divided by paid hours, planned shifts included,
+  with the rates saved on the shifts.
+- Always say "Estimated pay before tax, from rostered hours".
+- This month is compared by the same day and time in earlier months, and
+  only from the 8th. Never compare an unfinished month with full months.
+- Finished months use up to 3 earlier months. Weeks use up to 4 earlier
+  weeks and include planned shifts.
+- Skip the period of the first saved shift and periods without shifts.
+  Look back at most 6 months or 8 weeks. With fewer than 2 periods, show no
+  comparison. Always name the periods that were used.
+- No yearly total, targets, payslips or tax yet.
 
 ## Look
 - Dark only. All colours are at the top of style.css. Text contrast at
@@ -77,15 +96,16 @@
 - Based on rostered hours. Tell the user so.
 - Neutral by default: no limit and no warning. Do not hard-code 48 or
   mention students in the main screens.
-- A "Work hour limit" row on home opens its own screen. Off by default.
+- It has its own screen, opened from Settings or from the limit card on
+  home. Off by default.
 - The user types the maximum hours per 2 weeks. Do not pre-fill
   a number.
 - Optional: one or more date ranges when the limit applies. If empty, it
   applies whenever the limit is on.
 - The user can turn the limit off and on at any time, with or without
   dates. Off always wins over the dates. Keep the saved hours and dates.
-- When a limit is saved but off, the row on home says "Work hour limit is
-  off". If it was never set up, home only shows the row.
+- When a limit is saved but off, home says "Work hour limit is off". If it
+  was never set up, home says nothing about it.
 - When it is on, check every 14-day period starting on a Monday that
   overlaps an active date range. Warn if it goes over the user's limit.
 - If a period is only partly inside a date range, count all its hours

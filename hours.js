@@ -42,6 +42,9 @@ function formatHours(minutes) {
   return `${hours} ${hours === 1 ? "hour" : "hours"}`;
 }
 
+// "$165.00" -> "$165", but "$112.50" stays
+const shortMoney = (cents) => formatMoney(cents / 100).replace(/\.00$/, "");
+
 // 270 -> "4.5 h"
 const shortHours = (minutes) => `${Math.round((minutes / 60) * 100) / 100} h`;
 const countShifts = (count) => `${count} ${count === 1 ? "shift" : "shifts"}`;

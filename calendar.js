@@ -6,6 +6,7 @@ const MAX_BARS = 2; // with more shifts, a day shows the first one and "+2"
 // The month and day on the screen. They stay while a form is open on top, so
 // the user comes back to the same day. day is null until a day is tapped.
 let calendar = { month: todayText().slice(0, 7), day: todayText() };
+let calendarToday = todayText();
 
 const isMonthOpen = () => topScreen() === "shifts-screen" && !byId("month-view").hidden;
 
@@ -15,13 +16,6 @@ function showView(view) {
   byId("show-month").setAttribute("aria-pressed", view === "month");
   byId("show-list").setAttribute("aria-pressed", view === "list");
 }
-
-byId("open-month").addEventListener("click", () => {
-  calendar = { month: todayText().slice(0, 7), day: todayText() };
-  renderMonth();
-  showView("month");
-  openScreen("shifts-screen");
-});
 
 for (const view of ["month", "list"]) {
   byId(`show-${view}`).addEventListener("click", () => {
@@ -41,6 +35,12 @@ for (const [id, step] of [["previous-month", -1], ["next-month", 1]]) {
 }
 
 function renderMonth() {
+  // On a new day, the chosen day goes on if it was today.
+  const today = todayText();
+  if (calendarToday !== today && calendar.day === calendarToday) {
+    calendar = { month: today.slice(0, 7), day: today };
+  }
+  calendarToday = today;
   const { month } = calendar;
   const shifts = shiftsInMonth(month, data.shifts);
   const total = addUp(shifts);
@@ -162,4 +162,3 @@ byId("add-on-day").addEventListener("click", () => {
   if (data.workplaces.length > 0) openShiftForm(null, openScreen, "", day);
   else openWorkplaceForm(null, (id) => openShiftForm(null, replaceScreen, id, day));
 });
-byId("month-add-shifts").addEventListener("click", addShifts);

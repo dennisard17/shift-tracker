@@ -10,15 +10,16 @@
   </style>
 </head>
 <body>
-  <h1>Tests for hours.js, week.js, month.js, limit.js and roster.js</h1>
+  <h1>Tests for hours.js, week.js, month.js, limit.js, earnings.js and roster.js</h1>
   <p id="summary"></p>
   <ol id="results"></ol>
 
-  <script src="hours.js?v=22"></script>
-  <script src="week.js?v=22"></script>
-  <script src="month.js?v=22"></script>
-  <script src="limit.js?v=22"></script>
-  <script src="roster.js?v=22"></script>
+  <script src="hours.js?v=23"></script>
+  <script src="week.js?v=23"></script>
+  <script src="month.js?v=23"></script>
+  <script src="limit.js?v=23"></script>
+  <script src="earnings.js?v=23"></script>
+  <script src="roster.js?v=23"></script>
   <script>
     let failed = 0;
     let total = 0;
@@ -594,6 +595,102 @@
       check("End date before start date", limitErrors(true, "48", ["2027-06-30", "2027-03-01"]), ["to: The end date is before the start date."]);
       check("Missing dates name the pair", limitErrors(true, "48", ["2027-01-01", "2027-01-02"], ["", ""]),
         ["from: Dates 2: Choose a start date, or remove these dates.", "to: Dates 2: Choose an end date, or remove these dates."]);
+    }
+
+    // Earnings
+    {
+      const at = (text) => new Date(text);
+      const make = (text, changes) => {
+        const [date, rosteredStart, rosteredEnd, rate = 30] = text.split(" ");
+        return shift({ date, rosteredStart, rosteredEnd, rate: Number(rate), ...changes });
+      };
+      // A shift of 5 hours ($150) on each of these dates.
+      const fives = (...dates) => dates.map((date) => make(`${date} 17:00 22:00`));
+      const split = (shifts, now) => {
+        const { cents, earned, planned } = earnings(shifts, at(now));
+        return [cents, earned.cents, planned.cents].map((value) => value / 100);
+      };
+      const one = [make("2027-01-20 17:00 22:00")];
+      check("A running shift is still planned", split(one, "2027-01-20T18:00"), [150, 0, 150]);
+      check("Earned from the moment it ends", split(one, "2027-01-20T22:00"), [150, 150, 0]);
+      const overnight = [make("2027-01-31 18:00 00:30"), make("2027-01-05 08:00 14:00")];
+      check("Month total is the same as in Calendar, also past midnight on the last day",
+        addUp(shiftsInPeriod("month", "2027-01", overnight)), addUp(shiftsInMonth("2027-01", overnight)));
+      check("It is planned until 00:30 of the next month",
+        ["2027-02-01T00:29", "2027-02-01T00:30"].map((now) => split(overnight, now)[2]), [195, 0]);
+      check("... and not in February", shiftsInPeriod("month", "2027-02", overnight).length, 0);
+
+      check("Bars of 6 months", barPeriods("month", "2027-01"),
+        ["2026-08", "2026-09", "2026-10", "2026-11", "2026-12", "2027-01"]);
+      check("Bars of 7 weeks", barPeriods("week", "2027-01-18").slice(0, 2).concat(barPeriods("week", "2027-01-18").length),
+        ["2026-12-07", "2026-12-14", 7]);
+      check("Bars only move if needed", ["2026-08", "2026-07", "2027-01", "2027-02"].map((key) => lastBar("month", "2027-01", key)),
+        ["2027-01", "2026-12", "2027-01", "2027-02"]);
+
+      // Averages
+      const places = [{ id: "a", name: "Bar" }, { id: "b", name: "Alpha" }, { id: "c", name: "Zero" }, { id: "d", name: "Top" }];
+      const ranking = averages([
+        make("2027-01-20 08:00 09:00", { workplaceId: "c", breakMinutes: 60 }),
+        make("2027-01-20 17:00 22:00", { workplaceId: "a" }), make("2027-01-20 17:00 21:00", { workplaceId: "b" }),
+        make("2027-01-20 17:00 22:00 33", { workplaceId: "d" }), make("2027-01-24 17:00 20:00 42", { workplaceId: "d" }),
+      ], places);
+      check("Highest average first, the same in order of name, no paid hours last",
+        ranking.map(({ workplace, perHour }) => [workplace.name, perHour]),
+        [["Top", 3638], ["Alpha", 3000], ["Bar", 3000], ["Zero", null]]);
+      check("Rates by day", [
+        ranking[0].rates, ranking[1].rates,
+        ratesText([make("2027-01-23 17:00 20:00"), make("2027-01-20 17:00 20:00")]),
+        ratesText([make("2027-01-19 17:00 20:00"), make("2027-01-20 17:00 20:00 33.5")]),
+        ratesText([make("2027-01-24 17:00 20:00")]),
+      ], ["Weekdays $33, Sun $42", "All weekdays", "Same rate every day", "Weekdays $30-$33.50", "All Sundays"]);
+
+      // Compared with usual. The first shift is in September, so that month does not count.
+      const compared = (view, key, shifts, now) => {
+        const result = compareWithUsual(view, key, shifts, at(now));
+        return result && [result.cents / 100, result.minutes / 60, result.periods];
+      };
+      const past = fives("2026-09-20", "2026-10-03", "2026-10-19", "2026-10-30", "2026-11-05", "2026-11-28", "2026-12-04", "2026-12-20");
+      const january = fives("2027-01-04", "2027-01-09", "2027-01-15", "2027-01-20");
+      check("This month by the same day and time", compared("month", "2027-01", [...past, ...january], "2027-01-20T23:00"),
+        [600 - 250, 700 / 60, ["2026-10", "2026-11", "2026-12"]]);
+      check("A shift later today does not make it less", compared("month", "2027-01", [...past, ...january], "2027-01-20T12:00")[0], 450 - 200);
+      check("Day 5 with one week of roster: no comparison", compared("month", "2027-01", [...past, ...january.slice(0, 1)], "2027-01-05T12:00"), null);
+      check("The 7th shows no comparison, the 8th does",
+        ["2027-01-07T23:59", "2027-01-08T00:00"].map((now) => compared("month", "2027-01", [...past, ...january], now) !== null), [false, true]);
+      const winter = fives("2026-12-01", "2027-01-31", "2027-02-10", "2027-02-28", "2027-03-02");
+      check("The 31st: all of February counts", compared("month", "2027-03", winter, "2027-03-31T12:00"), [150 - 300 / 2, 0, ["2027-01", "2027-02"]]);
+      check("The 28th: February only until that time", compared("month", "2027-03", winter, "2027-03-28T12:00")[0], 150 - 75);
+      check("Finished month: average of full months", compared("month", "2026-12", past, "2027-01-20T12:00"), [300 - 375, -2.5, ["2026-10", "2026-11"]]);
+      check("The month of the first shift is not compared", compared("month", "2026-09", past, "2027-01-20T12:00"), null);
+      check("Only one month to compare with", compared("month", "2026-11", past, "2027-01-20T12:00"), null);
+      check("A future month is not compared", compared("month", "2027-02", [...past, ...fives("2027-02-03")], "2027-01-20T12:00"), null);
+      check("A month without shifts is not compared", compared("month", "2027-01", past, "2027-01-20T12:00"), null);
+      const gap = fives("2026-08-10", "2026-10-10", "2026-12-10", "2027-01-10");
+      check("An empty month is skipped and not named", compared("month", "2027-01", gap, "2027-01-20T12:00"), [0, 0, ["2026-10", "2026-12"]]);
+      const longAgo = fives("2026-04-10", "2026-05-10", "2026-05-20", "2027-01-10");
+      check("Last worked 8 months ago: no comparison", compared("month", "2027-01", longAgo, "2027-01-20T12:00"), null);
+      const edge = (month) => usualPeriods("month", "2027-01", fives("2026-01-10", `${month}-10`));
+      check("Look back 6 months, not 7", [edge("2026-07"), edge("2026-06")], [["2026-07"], []]);
+
+      const weeks = fives("2026-11-23", "2026-12-07", "2026-12-14", "2026-12-21", "2026-12-28", "2027-01-04", "2027-01-11", "2027-01-12");
+      check("This week, planned shifts too, against 4 weeks", compared("week", "2027-01-11", weeks, "2027-01-11T08:00"),
+        [150, 5, ["2026-12-14", "2026-12-21", "2026-12-28", "2027-01-04"]]);
+      const weekEdge = (date) => usualPeriods("week", "2027-01-11", fives("2026-06-01", date));
+      check("Look back 8 weeks, not 9", [weekEdge("2026-11-16"), weekEdge("2026-11-09")], [["2026-11-16"], []]);
+      check("First week of use: no comparison", compared("week", "2027-01-11", fives("2027-01-11"), "2027-01-12T08:00"), null);
+      check("No shifts at all", [compared("week", "2027-01-11", [], "2027-01-12T08:00"), averages([], [])], [null, []]);
+
+      check("Comparison texts", [
+        compareText("month", { cents: 30000, minutes: 540, byDay: 20 }), compareText("week", { cents: 40000, minutes: 690 }),
+        compareText("month", { cents: -2000, minutes: 60 }), compareText("month", { cents: 20, minutes: 1, byDay: 21 }),
+        compareText("week", { cents: 5000, minutes: 0 }),
+      ], ["$300 more and 9 hours more than usual by the 20th", "$400 more and 11.5 hours more than your usual week",
+        "$20 less but 1 hour more than your usual month", "About the same as usual by the 21st",
+        "$50 more than your usual week, with the same hours"]);
+      check("Compared with", [comparedWith("month", ["2026-10", "2026-11", "2026-12"]), comparedWith("month", ["2026-10", "2026-12"]), comparedWith("week", [1, 2, 3, 4])],
+        ["Compared with Oct, Nov and Dec", "Compared with Oct and Dec", "Compared with 4 earlier weeks"]);
+      check("Ordinals", [1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 30, 31].map(ordinal).join(" "), "1st 2nd 3rd 4th 11th 12th 13th 21st 22nd 23rd 30th 31st");
+      check("Money above the bars", [0, 71049, 99960, 100000, 234000, 995000, 1234500].map(barMoney), ["$0", "$710", "$1k", "$1k", "$2.3k", "$10k", "$12k"]);
     }
 
     // Input checks

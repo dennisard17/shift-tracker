@@ -16,8 +16,46 @@ const screenRules = {};
 const topScreen = () => openScreens.at(-1).id;
 
 function showTopScreen() {
-  for (const screen of document.querySelectorAll(".screen")) screen.hidden = screen.id !== topScreen();
+  const top = topScreen();
+  for (const screen of document.querySelectorAll(".screen")) screen.hidden = screen.id !== top;
+  byId("tabs").hidden = !isTab(top);
+  byId("add-area").hidden = top === "earnings-screen";
+  for (const button of tabButtons) {
+    if (button.dataset.tab === top) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
 }
+
+// ---------- Tabs ----------
+
+// Home is at the bottom. Another tab is one step above it and takes the place of
+// the tab that was there, so back always goes to Home.
+const tabButtons = [...document.querySelectorAll("[data-tab]")];
+const isTab = (id) => tabButtons.some(({ dataset }) => dataset.tab === id);
+const tabScroll = {}; // the position of each tab
+
+function openTab(id) {
+  const old = topScreen();
+  if (id === old) {
+    window.scrollTo(0, 0);
+    return;
+  }
+  if (id === "home-screen") {
+    leaveTo(0);
+    return;
+  }
+  tabScroll[old] = window.scrollY;
+  if (openScreens.length > 1) openScreens.pop();
+  else history.pushState({ depth: 1 }, "");
+  openScreens.push({ id, below: { scroll: tabScroll["home-screen"] } });
+  clearNotes();
+  showTopScreen();
+  window.scrollTo(0, tabScroll[id] ?? 0);
+}
+
+for (const button of tabButtons) button.addEventListener("click", () => openTab(button.dataset.tab));
+
+// ---------- Opening and closing ----------
 
 // The first title that is not in a hidden part of the screen.
 const focusTitle = () => [...byId(topScreen()).querySelectorAll("h1, h2")]
@@ -55,6 +93,7 @@ function closeScreen(id) {
 // Closes all screens above this depth. The home screen has depth 0.
 function closeTo(depth) {
   let below;
+  if (isTab(topScreen())) tabScroll[topScreen()] = window.scrollY;
   while (openScreens.length - 1 > depth) {
     const closed = openScreens.pop();
     below = closed.below;
@@ -63,6 +102,11 @@ function closeTo(depth) {
   if (!below) return;
   showTopScreen();
   window.scrollTo(0, below.scroll);
+  if (!below.focus) { // from another tab to Home
+    clearNotes();
+    if (byId("tabs").contains(document.activeElement)) tabButtons[0].focus();
+    return;
+  }
   if (below.focus.isConnected && below.focus !== document.body) below.focus.focus({ preventScroll: true });
   else focusTitle();
 }
