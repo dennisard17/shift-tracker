@@ -213,6 +213,7 @@ function addUp(shifts, now = new Date()) {
     minutes: shifts.reduce((sum, shift) => sum + countedMinutes(shift), 0),
     cents: shifts.reduce((sum, shift) => sum + payCents(shift), 0),
     includesPlanned: shifts.some((shift) => isPlanned(shift, now)),
+    includesOverlap: hasOverlap(shifts), // then some hours count twice
   };
 }
 

@@ -483,15 +483,19 @@ function breakFromMessage(item) {
 function checkFound(item, items, savedShifts, workplaces) {
   const { shift } = item;
   const errors = checkShift(shift, workplaces).map((error) => error.message);
-  const sameDay = savedShifts.filter(
-    (saved) => saved.workplaceId === shift.workplaceId && saved.date === shift.date
-  );
+  const hasTimes = shift.rosteredStart && shift.rosteredEnd;
+  const isAtSameTime = (a, b) =>
+    [a, b].every(({ date, rosteredStart, rosteredEnd }) =>
+      /^\d{4}-\d{2}-\d{2}$/.test(date) && rosteredStart && rosteredEnd) && overlapMinutes(a, b) > 0;
+  // Saved shifts it may replace: on the same date, or at the same time.
+  const mayReplace = (saved, other) => saved.workplaceId === other.workplaceId &&
+    (saved.date === other.date || isAtSameTime(saved, other));
+  const sameDay = savedShifts.filter((saved) => mayReplace(saved, shift));
   const isSaved = sameDay.some((saved) => sameTimes(saved, shift));
   const reason = halfReason(item, workplaces);
   const notes = [...item.notes, ...(reason ? [reason] : [])];
   const warnings = [...item.warnings];
   let accepted = 0; // warnings to show without removing the tick
-  const hasTimes = shift.rosteredStart && shift.rosteredEnd;
   if (items.some((other) => other.kind === "removed" && sameTimes(other.shift, shift))) {
     warnings.push("The paste also lists this shift as removed.");
   }
@@ -519,22 +523,16 @@ function checkFound(item, items, savedShifts, workplaces) {
     if (item.minutes !== null && breakFromMessage(item) === null && !item.breakEdited) {
       warnings.push(`The message says ${formatHours(item.minutes)}, but these times are ${formatHours(length)}.`);
     }
-    const overlaps = (other) => {
-      if (other === item || other.kind !== "shift") return false;
-      if (!shift.date || other.shift.date !== shift.date) return false;
-      if (!other.shift.rosteredStart || !other.shift.rosteredEnd) return false;
-      const start = toMinutes(shift.rosteredStart);
-      const otherStart = toMinutes(other.shift.rosteredStart);
-      return start < otherStart + shiftLength(other.shift.rosteredStart, other.shift.rosteredEnd) &&
-        otherStart < start + length;
-    };
-    if (items.some(overlaps)) warnings.push("Another shift in this paste is at the same time.");
+    if (items.some((other) => other !== item && other.kind === "shift" && isAtSameTime(other.shift, shift))) warnings.push("Another shift in this paste is at the same time.");
   }
 
   const replaced = isSaved ? undefined : sameDay.find((saved) => saved.id === item.action);
   const earlier = items.slice(0, items.indexOf(item));
-  if (replaced && earlier.some((other) => other.action === item.action && other.shift.date === shift.date)) {
+  if (replaced && earlier.some((other) => other.action === item.action && mayReplace(replaced, other.shift))) {
     errors.push("Another shift in this paste already replaces that saved shift.");
+  }
+  if (earlier.some((other) => other.kind === "shift" && sameTimes(other.shift, shift))) {
+    errors.push("This shift is in the list twice.");
   }
   const needsChoice = !isSaved && sameDay.length > 0 && !replaced && item.action !== "add";
   const canTick = errors.length === 0 && !isSaved && !needsChoice;

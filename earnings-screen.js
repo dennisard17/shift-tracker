@@ -71,6 +71,8 @@ function renderEarnings() {
   byId("period-hours-split").textContent = shifts.length === 0
     ? "" : splitText(shortHours(earned.minutes), shortHours(planned.minutes), "worked");
 
+  byId("period-overlap").hidden = !hasOverlap(shifts);
+
   const usual = compareWithUsual(view, key, data.shifts);
   byId("compare").hidden = !usual;
   if (usual) {

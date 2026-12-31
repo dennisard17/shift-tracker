@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#101418">
   <meta name="color-scheme" content="dark">
   <title>Shift Tracker</title>
-  <link rel="stylesheet" href="style.css?v=23">
+  <link rel="stylesheet" href="style.css?v=24">
 </head>
 <body>
   <p id="storage-error" class="error" role="alert" hidden></p>
@@ -17,6 +17,7 @@
       <button type="button" id="open-settings" class="pill">Settings</button>
     </header>
 
+    <div id="overlap-now"></div>
     <div id="limit-over"></div>
     <div id="next-shift"></div>
 
@@ -31,6 +32,7 @@
         <p><span id="week-pay" class="big-number"></span> <span class="hint">Estimated pay before tax</span></p>
         <p><span id="week-hours" class="big-number"></span> <span id="week-hours-note" class="hint"></span></p>
       </div>
+      <p id="week-overlap" class="hint">Includes overlapping shifts</p>
     </section>
 
     <section id="later" aria-labelledby="later-title">
@@ -117,6 +119,7 @@
       </div>
       <p class="period-total"><span id="period-pay"></span> <span id="period-hours"></span></p>
       <p class="period-split hint"><span id="period-pay-split"></span> <span id="period-hours-split"></span></p>
+      <p id="period-overlap" class="hint">Includes overlapping shifts</p>
     </div>
     <div id="compare" class="card">
       <p id="compare-text"></p>
@@ -235,7 +238,10 @@
         <span id="shift-pay" class="pay"></span>
       </div>
       <ul class="error" role="alert" hidden></ul>
-      <div id="shift-limit" class="limit-warning" role="status"></div>
+      <label id="shift-overlap" hidden>You already have a shift here at this time
+        <select name="overlapAction"></select>
+      </label>
+      <div id="shift-warning" class="limit-warning" role="status"></div>
       <button type="submit" id="shift-save" class="primary big">Save shift</button>
       <button type="button" id="delete-shift" class="danger">Delete shift</button>
     </form>
@@ -304,7 +310,7 @@
           <p><span id="review-hours"></span> <span class="hint">Estimated pay before tax</span></p>
           <span id="review-pay" class="pay"></span>
         </div>
-        <div id="review-limit" class="limit-warning" role="status"></div>
+        <div id="review-warning" class="limit-warning" role="status"></div>
         <ul class="error" role="alert" hidden></ul>
         <button type="button" id="review-add" class="big">Type a shift</button>
         <button type="submit" id="review-save" class="primary big"></button>
@@ -368,21 +374,23 @@
     </div>
   </dialog>
 
-  <script src="hours.js?v=23"></script>
-  <script src="week.js?v=23"></script>
-  <script src="month.js?v=23"></script>
-  <script src="limit.js?v=23"></script>
-  <script src="earnings.js?v=23"></script>
-  <script src="roster.js?v=23"></script>
-  <script src="screens.js?v=23"></script>
-  <script src="app.js?v=23"></script>
-  <script src="controls.js?v=23"></script>
-  <script src="shift-form.js?v=23"></script>
-  <script src="home.js?v=23"></script>
-  <script src="calendar.js?v=23"></script>
-  <script src="limit-screen.js?v=23"></script>
-  <script src="earnings-screen.js?v=23"></script>
-  <script src="paste.js?v=23"></script>
-  <script src="start.js?v=23"></script>
+  <script src="hours.js?v=24"></script>
+  <script src="week.js?v=24"></script>
+  <script src="month.js?v=24"></script>
+  <script src="limit.js?v=24"></script>
+  <script src="overlap.js?v=24"></script>
+  <script src="earnings.js?v=24"></script>
+  <script src="roster.js?v=24"></script>
+  <script src="screens.js?v=24"></script>
+  <script src="app.js?v=24"></script>
+  <script src="controls.js?v=24"></script>
+  <script src="shift-form.js?v=24"></script>
+  <script src="home.js?v=24"></script>
+  <script src="calendar.js?v=24"></script>
+  <script src="limit-screen.js?v=24"></script>
+  <script src="overlap-screen.js?v=24"></script>
+  <script src="earnings-screen.js?v=24"></script>
+  <script src="paste.js?v=24"></script>
+  <script src="start.js?v=24"></script>
 </body>
 </html>

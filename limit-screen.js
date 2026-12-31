@@ -1,7 +1,8 @@
-// The work hour limit: its card on home, its own screen and the warning before
-// saving. Uses the rules in limit.js and the helpers in app.js and home.js.
+// The work hour limit: its card on home, and its own screen.
+// The warning before saving is in overlap-screen.js. Uses the rules in limit.js and the helpers in app.js and home.js.
 
 const ROSTERED_ONLY = "Rostered hours only. Actual hours can be higher.";
+const OVERLAPPING = "Includes overlapping shifts";
 const PARTLY = "partly in your limit dates, please check";
 
 const fullDate = (date) => formatDay(date, { day: "numeric", month: "short", year: "numeric" });
@@ -13,7 +14,11 @@ function renderLimit() {
   const isOn = isLimitOn(limit);
   byId("limit-state").textContent = !limit ? "" : isOn ? `${formatHours(limit.hours * 60)} per 2 weeks` : "Off";
   const { current, over } = isOn ? homeLimit(data.shifts, limit) : { current: null, over: [] };
-  byId("limit-over").replaceChildren(...(over.length > 0 ? [overCard(over)] : []));
+  // Overlapping shifts come first, then the limit is only one line.
+  const hasCard = openOverlaps(data.shifts).length > 0;
+  byId("limit-over").replaceChildren(
+    ...(over.length === 0 ? [] : [hasCard ? limitButton(`${overText(over[0])}, ${limitDates(over[0])}`, "text-button") : overCard(over)])
+  );
 
   // A period that is over is already in the card at the top.
   const parts = current && !current.isOver ? [currentCard(current)] : [];
@@ -63,38 +68,41 @@ function currentCard(period) {
   return card;
 }
 
+const overText = ({ minutes, maximum }) => `Over your limit by ${exactTime(minutes - maximum)}`;
+
 function overCard([first, ...others]) {
   const card = element("section", "", "card limit-card over");
   card.setAttribute("aria-label", "Over your work hour limit");
   card.append(
-    limitTitle(`Over your limit by ${exactTime(first.minutes - first.maximum)}`),
+    limitTitle(overText(first)),
     element("p", limitDates(first), "soft"),
     element("strong", limitTotal(first), "limit-total"),
     limitBar(first),
     ...periodNotes(first)
   );
-  if (others.length > 0) card.append(element("p", "Also over:"), periodList(others));
+  if (others.length > 0) card.append(element("p", "Also over:"), shortList(others.map(periodLine)));
   card.append(element("p", ROSTERED_ONLY, "hint"));
   return card;
 }
 
-function periodNotes({ minutes, isPart, includesPlanned }) {
+function periodNotes({ minutes, isPart, includesPlanned, includesOverlap }) {
   const kind = includesPlanned ? "Includes planned shifts" : "Worked";
   return [
     element("p", minutes === 0 ? "No shifts in these 2 weeks" : kind, "soft"),
+    ...(includesOverlap ? [element("p", OVERLAPPING, "soft")] : []),
     ...(isPart ? [element("p", PARTLY[0].toUpperCase() + PARTLY.slice(1), "soft")] : []),
   ];
 }
 
-// One line per period: "25 Jan - 7 Feb 2027: 50 of 48 hours". Only the first
-// two, so the warning does not cover the shifts on a small phone.
-function periodList(periods) {
+// "25 Jan - 7 Feb 2027: 50 of 48 hours"
+const periodLine = (period) =>
+  `${limitDates(period)}: ${limitTotal(period)}${period.isPart ? `, ${PARTLY}` : ""}`;
+
+// Only the first lines, so the warning does not cover the shifts on a small phone.
+function shortList(texts) {
   const list = element("ul", "", "notes");
-  const shown = periods.slice(0, 2);
-  list.append(...shown.map((period) => element("li",
-    `${limitDates(period)}: ${limitTotal(period)}${period.isPart ? `, ${PARTLY}` : ""}`)));
-  const more = periods.length - shown.length;
-  if (more > 0) list.append(element("li", `and ${more} more`));
+  list.append(...texts.slice(0, 2).map((text) => element("li", text)));
+  if (texts.length > 2) list.append(element("li", `and ${texts.length - 2} more`));
   return list;
 }
 
@@ -106,26 +114,6 @@ function limitBar({ minutes, maximum, isOver }) {
   bar.append(fill);
   bar.setAttribute("aria-hidden", "true");
   return bar;
-}
-
-// ---------- Before saving ----------
-
-// Shows which periods go over the limit with these shifts. Returns true if any.
-function showLimitWarning(id, newShifts) {
-  const periods = newlyOver(data.shifts, newShifts, data.limit);
-  const node = byId(id);
-  const state = JSON.stringify(periods);
-  // Only update on a change, so screen readers do not repeat it.
-  if (node.dataset.state !== state) {
-    node.dataset.state = state;
-    const hasPlanned = periods.some(({ includesPlanned }) => includesPlanned);
-    node.replaceChildren(...(periods.length === 0 ? [] : [
-      element("strong", "Over your work hour limit"),
-      periodList(periods),
-      element("p", `${hasPlanned ? "Includes planned shifts. " : ""}${ROSTERED_ONLY}`, "hint"),
-    ]));
-  }
-  return periods.length > 0;
 }
 
 // ---------- The limit screen ----------

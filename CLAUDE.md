@@ -66,6 +66,22 @@
 - The week view shows at least 07:00 to 23:00 and gets longer only when a
   shift needs it. A shift past midnight stays on the day it starts.
 
+## Overlapping shifts
+- Two shifts overlap if they share at least 1 minute of rostered time, also
+  across midnight. One ending at 17:00 and one starting at 17:00 is fine.
+- The same workplace, date and times are never saved twice. Other times that
+  overlap at the same workplace: replace or keep both, the user chooses.
+- Different workplaces: show both shifts and the overlap above Save. The
+  button says "anyway". Never block. The hour limit goes in the same box,
+  below the overlap. When editing, only warn if an overlap is new or longer.
+- Home shows overlaps that have not ended, above the hour limit. The card
+  opens that day in Calendar.
+- Shifts that overlap each other are one problem, also in a chain (A with B,
+  B with C): "Fri 22 Jan: 3 shifts overlap". Home counts problems.
+- Overlapping shifts count in full. If both are in a total, it says
+  "Includes overlapping shifts".
+- Small gaps give no warning. Calendar only shows the gap.
+
 ## Earnings
 - Month or week: total pay and hours, then earned and planned. A shift is
   earned only after it ends. A month has the same total as Calendar.

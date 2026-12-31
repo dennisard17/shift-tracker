@@ -50,7 +50,8 @@ function renderMonth() {
     : `${countShifts(shifts.length)}, ${formatHours(total.minutes)}, ${shortMoney(total.cents)}`;
   byId("month-total-note").hidden = shifts.length === 0;
   byId("month-total-note").textContent =
-    `Estimated pay before tax${total.includesPlanned ? ", includes planned shifts" : ""}`;
+    `Estimated pay before tax${total.includesPlanned ? ", includes planned shifts" : ""}` +
+    (total.includesOverlap ? ", includes overlapping shifts" : "");
 
   byId("month-days").replaceChildren(...monthDays(month, data.shifts).map(dayCell));
   // Tab stops once in the grid. The arrow keys move from day to day.
@@ -104,13 +105,25 @@ function dayLabel(date, shifts) {
   return [
     formatDay(date, { weekday: "long", day: "numeric", month: "long" }),
     texts.length > 0 ? `${countShifts(texts.length)}: ${texts.join(", ")}` : "no shifts",
+    ...(hasOverlap(shifts) ? [dayNote(shifts)] : []),
     ...notesFromDayBefore(date, data.shifts),
+    ...overlapNotes(date, data.shifts),
   ].join(", ");
 }
 
 function selectDay(date) {
   calendar.day = date;
   renderMonth();
+  focusDay();
+  byId("day-detail").scrollIntoView({ block: "nearest" });
+}
+
+// Opens the Calendar tab on this day, for example from a card on home.
+function openDay(date) {
+  calendar = { month: date.slice(0, 7), day: date };
+  showView("month");
+  renderMonth();
+  openTab("shifts-screen");
   focusDay();
   byId("day-detail").scrollIntoView({ block: "nearest" });
 }
@@ -146,7 +159,7 @@ function renderDay() {
   byId("day-title").textContent = `${shortDay(day)} ${formatDay(day, { month: "long" })}`;
   byId("day-note").textContent = dayNote(shifts);
   byId("day-before").replaceChildren(
-    ...notesFromDayBefore(day, data.shifts).map((text) => element("p", text)));
+    ...[...notesFromDayBefore(day, data.shifts), ...overlapNotes(day, data.shifts)].map((text) => element("p", text)));
   byId("day-shifts").replaceChildren(...shifts.map(dayRow));
   byId("add-on-day").textContent = `Add a shift on ${shortDay(day)}`;
 }
