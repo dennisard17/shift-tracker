@@ -197,6 +197,17 @@ allowances, public holiday rates, tax.
 - A PR that changes only index.html also raises the ?v= version, or phones do
   not hear about it.
 
+# Opening animation
+- The idea: shifts lie scattered, get tidied into one R, and once tidy they
+  work, so the R lights up like a lamp. Then it moves into the header as the
+  first letter of the name.
+- It plays only when the app starts after it was fully closed. Never after a
+  reload, "Update" or coming back from the background, and never with Reduce
+  Motion or blocked storage. The script in the head of index.html decides.
+- About 1.4 seconds. The app loads underneath and never waits. A tap skips it,
+  and style.css ends it within 3 seconds if splash.js fails.
+- Every copy of the logo needs its own mask id.
+
 # Limits
 - Never put real shifts, pay, employer names or personal data in the
   repo. Use made-up examples.

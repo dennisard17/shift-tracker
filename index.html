@@ -13,16 +13,34 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
-  <link rel="stylesheet" href="style.css?v=25">
+  <script>
+    // Plays the opening animation only when the app starts after it was closed.
+    // These notes stay until then. The second one is written by "Update", for
+    // phones that come from version 25. Without storage nothing plays.
+    try {
+      const isOpen = ["shift-tracker-opened", "shift-tracker-tried-version"]
+        .some((key) => sessionStorage.getItem(key) !== null);
+      sessionStorage.setItem("shift-tracker-opened", "yes");
+      if (!isOpen && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        document.documentElement.classList.add("opening");
+      }
+    } catch { /* no animation */ }
+  </script>
+  <link rel="stylesheet" href="style.css?v=26">
 </head>
 <body>
+  <div id="splash" aria-hidden="true"></div>
   <p id="storage-error" class="error" role="alert" hidden></p>
 
   <main id="home-screen" class="screen">
     <header class="screen-head">
-      <h1 tabindex="-1">Rosterin</h1>
+      <h1 id="app-name" tabindex="-1">
+        <span class="only-read">Rosterin</span>
+        <span aria-hidden="true"><svg id="logo" viewBox="46 38 92 113"><mask id="cut" maskUnits="userSpaceOnUse" x="40" y="30" width="110" height="130"><rect x="40" y="30" width="110" height="130" fill="#fff"/><rect x="-6" y="-6" width="70" height="41" rx="20.5" fill="#000" transform="translate(95 95) rotate(45)"/></mask><g class="top"><path fill="#FFC15E" d="M82 44a6 6 0 0 1 6-6h17a33 33 0 0 1 32.86 30H82z"/></g><g class="bowl"><path mask="url(#cut)" fill="#6ED3E8" d="M82 74h55.86A33 33 0 0 1 105 104H88a6 6 0 0 1-6-6z"/></g><g class="leg"><rect width="58" height="29" rx="14.5" fill="#B9E769" transform="translate(95 95) rotate(45)"/></g><g class="stem"><rect x="46" y="38" width="29" height="104" rx="13" fill="#FF9478"/></g></svg><span id="logo-rest">osterin</span></span>
+      </h1>
       <button type="button" id="open-settings" class="pill">Settings</button>
     </header>
+    <script src="splash.js?v=26" async></script>
 
     <div id="overlap-now"></div>
     <div id="limit-over"></div>
@@ -61,7 +79,7 @@
     <div id="limit-now"></div>
 
     <footer>
-      <p>Your data is saved only in this browser.</p>
+      <p>Your data is saved only on this device.</p>
       <p>© 2026 ArdSolutions</p>
     </footer>
   </main>
@@ -403,25 +421,25 @@
     </div>
   </dialog>
 
-  <script src="hours.js?v=25"></script>
-  <script src="week.js?v=25"></script>
-  <script src="month.js?v=25"></script>
-  <script src="limit.js?v=25"></script>
-  <script src="overlap.js?v=25"></script>
-  <script src="earnings.js?v=25"></script>
-  <script src="roster.js?v=25"></script>
-  <script src="install.js?v=25"></script>
-  <script src="screens.js?v=25"></script>
-  <script src="app.js?v=25"></script>
-  <script src="controls.js?v=25"></script>
-  <script src="shift-form.js?v=25"></script>
-  <script src="home.js?v=25"></script>
-  <script src="calendar.js?v=25"></script>
-  <script src="limit-screen.js?v=25"></script>
-  <script src="overlap-screen.js?v=25"></script>
-  <script src="earnings-screen.js?v=25"></script>
-  <script src="paste.js?v=25"></script>
-  <script src="install-screen.js?v=25"></script>
-  <script src="start.js?v=25"></script>
+  <script src="hours.js?v=26"></script>
+  <script src="week.js?v=26"></script>
+  <script src="month.js?v=26"></script>
+  <script src="limit.js?v=26"></script>
+  <script src="overlap.js?v=26"></script>
+  <script src="earnings.js?v=26"></script>
+  <script src="roster.js?v=26"></script>
+  <script src="install.js?v=26"></script>
+  <script src="screens.js?v=26"></script>
+  <script src="app.js?v=26"></script>
+  <script src="controls.js?v=26"></script>
+  <script src="shift-form.js?v=26"></script>
+  <script src="home.js?v=26"></script>
+  <script src="calendar.js?v=26"></script>
+  <script src="limit-screen.js?v=26"></script>
+  <script src="overlap-screen.js?v=26"></script>
+  <script src="earnings-screen.js?v=26"></script>
+  <script src="paste.js?v=26"></script>
+  <script src="install-screen.js?v=26"></script>
+  <script src="start.js?v=26"></script>
 </body>
 </html>
