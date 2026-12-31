@@ -1,4 +1,4 @@
-# shift-tracker
+# Rosterin
 One dashboard for casual shifts, hours and estimated pay
 
 ## What works now
@@ -11,6 +11,7 @@ One dashboard for casual shifts, hours and estimated pay
 - See the hours and estimated pay before tax for each shift, week and month. They use rostered times.
 - See your earnings per month or week, what is earned and planned, your average per hour at each workplace, and how it compares with your usual.
 - Get a warning when two shifts overlap, also at different workplaces and past midnight.
+- Add the app to your iPhone Home Screen. It tells you when a new version is ready.
 - Set an optional work hour limit per 2 weeks. The app warns before you save a shift that goes over it. It counts rostered hours in this app only and is a guide.
 - When a rate changes, choose if it is for today and later only, or for all shifts.
 

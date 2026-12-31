@@ -258,6 +258,13 @@ function colourHex(workplace) {
 
 // ---------- Saved data ----------
 
+// The app is called Rosterin now, but this name must stay: the shifts of every
+// user are saved under it.
+const STORAGE_KEY = "shift-tracker";
+// Each old version has its own backup, for example "shift-tracker-backup-v1".
+// A backup is never changed again.
+const backupKey = (version) => `shift-tracker-backup-v${version}`;
+
 const DATA_VERSION = 5;
 
 // Each step changes data from one version to the next. Shifts stay the same.
