@@ -49,7 +49,15 @@
   show the year.
 
 - Home shows, from top to bottom: next shift, this week in seven columns,
-  pay and hours, later this week, and a link to All shifts.
+  pay and hours, "See the whole month", and later this week.
+- The whole month has a Month / List switch. Month opens first. Saving,
+  deleting and going back keep the same month and day.
+- Month counts a shift on its start date. List groups whole weeks, so its
+  month titles say "Weeks starting in December 2026". Never show two
+  different totals with the same name.
+- In Month, an empty day means "No shifts", never "Free" or "Available".
+- If a shift ends the next day after 00:00, the next day only says
+  "Saturday's shift ends at 06:00".
 - The week view shows at least 07:00 to 23:00 and gets longer only when a
   shift needs it. A shift past midnight stays on the day it starts.
 
@@ -94,7 +102,8 @@ allowances, public holiday rates, tax.
   and paste. Step 2: check the shifts, then save. Never save without this
   review. Then "Done" shows the week with the new shifts outlined.
 - Without a workplace, the user adds one first and goes straight to Step 1.
-- "Type a shift" from Step 1 keeps the workplace. Going back keeps the text.
+- "Type a shift" from Step 1 keeps the workplace. Going back
+  or saving keeps the text.
 - If some shifts still need AM or PM, the save button says how many are
   saved and the app asks first. Done lists the shifts that were not saved.
 - After saving, back never returns to the old review.

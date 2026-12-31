@@ -10,12 +10,13 @@
   </style>
 </head>
 <body>
-  <h1>Tests for hours.js, week.js and roster.js</h1>
+  <h1>Tests for hours.js, week.js, month.js and roster.js</h1>
   <p id="summary"></p>
   <ol id="results"></ol>
 
   <script src="hours.js"></script>
   <script src="week.js"></script>
+  <script src="month.js"></script>
   <script src="roster.js"></script>
   <script>
     let failed = 0;
@@ -464,6 +465,49 @@
       review("Thu 14 Jan 6pm-10pm", { savedShifts: savedFrom(M4) }), ["[ ] 2027-01-14 18:00-22:00", "0 hours"]);
     check("The same message twice in one paste", review(`${M4}\n${M4}`), R4);
     check("Nothing found", review("See you at 5 people on level 2-3"), ["0 hours"]);
+
+    // Month calendar
+    const timed = (text) => {
+      const [date, rosteredStart, rosteredEnd] = text.split(" ");
+      return shift({ date, rosteredStart, rosteredEnd, rate: 30 });
+    };
+    const grid = (month, ...texts) => monthDays(month, texts.map(timed));
+    const edges = (month) => {
+      const days = grid(month);
+      return [days.length / 7, days[0].date, days.at(-1).date, days.filter(({ isInMonth }) => isInMonth).length];
+    };
+    check("Month with 4 rows", edges("2027-02"), [4, "2027-02-01", "2027-02-28", 28]);
+    check("Month with 5 rows", edges("2027-01"), [5, "2026-12-28", "2027-01-31", 31]);
+    check("Month with 6 rows", edges("2027-05"), [6, "2027-04-26", "2027-06-06", 31]);
+    check("December goes on to January", edges("2026-12"), [5, "2026-11-30", "2027-01-03", 31]);
+    check("Move over the new year", [moveMonth("2026-12", 1), moveMonth("2027-01", -1)], ["2027-01", "2026-12"]);
+    const lastDay = ["2027-01-31 18:00 00:30"];
+    check("Past midnight on the last day stays in its month",
+      ["2027-01", "2027-02"].map((month) => shiftsInMonth(month, lastDay.map(timed)).length), [1, 0]);
+    check("Shifts of a day in order of their start",
+      grid("2027-01", "2027-01-22 17:00 22:00", "2027-01-22 08:00 14:00").find(({ date }) => date === "2027-01-22")
+        .shifts.map(({ rosteredStart }) => rosteredStart), ["08:00", "17:00"]);
+    const note = (...times) => dayNote(times.map((text) => timed(`2027-01-22 ${text}`)));
+    check("Day notes for 0, 1 and 2 shifts",
+      [note(), note("08:00 14:00"), note("08:00 14:00", "17:00 22:00")], ["No shifts", "", "3 h between shifts"]);
+    check("Day note for 3 shifts", note("06:00 08:00", "10:00 12:30", "17:00 22:00"), "2 h and 4.5 h between shifts");
+    check("Day note without a gap", note("08:00 14:00", "14:00 18:00"), "No gap between shifts");
+    check("Overlap", note("08:00 14:00", "13:45 18:00"), "These shifts overlap");
+    check("Overlap with an earlier long shift", note("08:00 20:00", "09:00 10:00", "19:00 22:00"), "These shifts overlap");
+    const before = (date, ...texts) => notesFromDayBefore(date, texts.map(timed));
+    check("Saturday 22:00-06:00, seen on Sunday",
+      before("2027-01-24", "2027-01-23 22:00 06:00"), ["Saturday's shift ends at 06:00"]);
+    check("Also when Sunday is in the next month",
+      before("2027-08-01", "2027-07-31 22:00 06:00"), ["Saturday's shift ends at 06:00"]);
+    check("No note if it ends at 00:00 or the same day",
+      before("2027-01-24", "2027-01-23 18:00 00:00", "2027-01-23 08:00 14:00"), []);
+    const newYear = ["2027-01-01 08:00 14:00", "2027-01-02 17:00 22:00", "2027-01-03 09:00 12:00"].map(timed);
+    const listMonth = groupShifts(newYear, "2027-02-10").past[0];
+    check("1-3 January: January in Month, week from December in List",
+      [shiftsInMonth("2027-01", newYear).length, listMonth.month], [3, "2026-12"]);
+    check("Same shifts, same total in Month and List",
+      [addUp(shiftsInMonth("2027-01", newYear)), addUp(listMonth.weeks.flatMap(({ shifts }) => shifts))]
+        .map(({ minutes, cents }) => [minutes, cents]), [[840, 42000], [840, 42000]]);
 
     // Input checks
     check("Good shift has no errors", errorFields({}), []);

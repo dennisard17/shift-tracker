@@ -112,6 +112,7 @@ function render() {
   const groups = groupShifts(data.shifts, todayText());
   renderHome(groups);
   renderShifts(groups);
+  renderMonth();
   renderWorkplaces();
   shownState = currentState();
 }
@@ -145,7 +146,7 @@ function renderShifts({ thisWeek, upcoming, past }) {
 
   if (past.length > 0) list.append(element("h3", "Past weeks"));
   for (const { month, weeks } of past) {
-    const group = shiftGroup(`month-${month}`, formatMonth(month), weeks.flatMap((week) => week.shifts));
+    const group = shiftGroup(`month-${month}`, `Weeks starting in ${formatMonth(month)}`, weeks.flatMap((week) => week.shifts));
     group.append(...weeks.map((week) => weekGroup("past", week)));
     list.append(group);
   }
@@ -217,7 +218,7 @@ function shiftCard(shift) {
 // position is lost.
 function showGroup(key) {
   const target = [...byId(topScreen()).querySelectorAll("[data-key]")]
-    .find((node) => node.dataset.key === key);
+    .find((node) => node.dataset.key === key && !node.closest("[hidden]"));
   if (!target) return false;
   if (target.tagName !== "DETAILS") {
     target.focus();

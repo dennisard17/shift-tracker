@@ -19,13 +19,20 @@ function showTopScreen() {
   for (const screen of document.querySelectorAll(".screen")) screen.hidden = screen.id !== topScreen();
 }
 
-const focusTitle = () => byId(topScreen()).querySelector("h1, h2").focus({ preventScroll: true });
+// The first title that is not in a hidden part of the screen.
+const focusTitle = () => [...byId(topScreen()).querySelectorAll("h1, h2")]
+  .find((title) => !title.closest("[hidden]")).focus({ preventScroll: true });
+
+// Small messages such as "Shift saved." are about the last visit.
+function clearNotes() {
+  for (const note of document.querySelectorAll(".saved-note")) note.textContent = "";
+}
 
 function openScreen(id) {
   const below = { scroll: window.scrollY, focus: document.activeElement };
   openScreens.push({ id, below });
   history.pushState({ depth: openScreens.length - 1 }, "");
-  byId("saved-note").textContent = ""; // it was about the last visit
+  clearNotes();
   showTopScreen();
   window.scrollTo(0, 0);
   focusTitle();
@@ -71,6 +78,14 @@ function leaveTo(depth) {
 // After saving: back to the screen where the user opened the form.
 function leaveForms() {
   leaveTo(openScreens.findLastIndex(({ id }) => !screenRules[id]?.isForm));
+}
+
+// After typing a shift from the paste screen: back there if it has a message, so
+// the user can go on with it. Otherwise like leaveForms.
+function leaveShiftForm() {
+  const paste = openScreens.findIndex(({ id }) => id === "paste-screen");
+  if (paste !== -1 && byId("paste-form").elements.message.value.trim()) leaveTo(paste);
+  else leaveForms();
 }
 
 // After saving: opens a screen in place of the forms, so back skips them all.

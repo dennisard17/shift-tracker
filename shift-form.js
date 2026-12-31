@@ -9,7 +9,7 @@ const endPicker = timePicker("Finish", "rosteredEnd", startPicker.select);
 byId("shift-times").append(startPicker.node, endPicker.node);
 
 // open is openScreen or replaceScreen, see screens.js.
-function openShiftForm(id = null, open = openScreen, workplaceId = "") {
+function openShiftForm(id = null, open = openScreen, workplaceId = "", date = "") {
   const shift = findShift(id);
   editingId = id;
   shiftForm.reset(); // also clears old error messages
@@ -31,7 +31,7 @@ function openShiftForm(id = null, open = openScreen, workplaceId = "") {
     { value: "other", content: "Other" },
   ]);
 
-  showDate(shift?.date ?? "");
+  showDate(shift?.date ?? date);
   startPicker.fill(shift?.rosteredStart ?? "");
   endPicker.fill(shift?.rosteredEnd ?? "");
   showBreak(String(shift?.breakMinutes ?? 0));
@@ -127,8 +127,8 @@ shiftForm.addEventListener("submit", async (event) => {
     });
     if (!confirmed) return;
   }
-  if (saveFromForm(shiftForm, { ...data, shifts: addOrReplace(data.shifts, shift) })) {
-    showGroup(`shift-${shift.id}`);
+  if (saveFromForm(shiftForm, { ...data, shifts: addOrReplace(data.shifts, shift) }, leaveShiftForm)) {
+    if (!showGroup(`shift-${shift.id}`) && isMonthOpen()) focusDay();
     tellSaved("Shift saved.", [shift]);
   }
 });
@@ -155,7 +155,8 @@ async function deleteShift(id) {
   if (saveData({ ...data, shifts: data.shifts.filter((other) => other.id !== id) })) {
     leaveForms(); // if it was deleted in the form
     tellSaved("Shift deleted.");
-    if (topScreen() === "shifts-screen" && !groups.some(showGroup)) {
+    if (isMonthOpen()) focusDay();
+    else if (topScreen() === "shifts-screen" && !groups.some(showGroup)) {
       document.querySelector("#shift-list summary").focus();
     }
   }
