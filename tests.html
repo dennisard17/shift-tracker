@@ -10,16 +10,17 @@
   </style>
 </head>
 <body>
-  <h1>Tests for hours.js, week.js, month.js, limit.js, earnings.js and roster.js</h1>
+  <h1>Tests for hours.js, week.js, month.js, limit.js, overlap.js, earnings.js and roster.js</h1>
   <p id="summary"></p>
   <ol id="results"></ol>
 
-  <script src="hours.js?v=23"></script>
-  <script src="week.js?v=23"></script>
-  <script src="month.js?v=23"></script>
-  <script src="limit.js?v=23"></script>
-  <script src="earnings.js?v=23"></script>
-  <script src="roster.js?v=23"></script>
+  <script src="hours.js?v=24"></script>
+  <script src="week.js?v=24"></script>
+  <script src="month.js?v=24"></script>
+  <script src="limit.js?v=24"></script>
+  <script src="overlap.js?v=24"></script>
+  <script src="earnings.js?v=24"></script>
+  <script src="roster.js?v=24"></script>
   <script>
     let failed = 0;
     let total = 0;
@@ -691,6 +692,93 @@
         ["Compared with Oct, Nov and Dec", "Compared with Oct and Dec", "Compared with 4 earlier weeks"]);
       check("Ordinals", [1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 30, 31].map(ordinal).join(" "), "1st 2nd 3rd 4th 11th 12th 13th 21st 22nd 23rd 30th 31st");
       check("Money above the bars", [0, 71049, 99960, 100000, 234000, 995000, 1234500].map(barMoney), ["$0", "$710", "$1k", "$1k", "$2.3k", "$10k", "$12k"]);
+    }
+
+    // Overlapping shifts
+    {
+      const names = { h: "Harbour", c: "Cafe" };
+      const nameOf = ({ workplaceId }) => names[workplaceId];
+      // "h 2027-01-22 08:00 14:00", the id is the place in the list
+      const list = (...texts) => texts.map((text, i) => {
+        const [workplaceId, date, rosteredStart, rosteredEnd] = text.split(" ");
+        return shift({ id: `s${i}`, workplaceId, date, rosteredStart, rosteredEnd, rate: 30 });
+      });
+      const minutes = (...texts) => findOverlaps(list(...texts)).map((pair) => pair.minutes);
+      const FRI22 = "2027-01-22", SAT23 = "2027-01-23", SUN24 = "2027-01-24";
+      const DAY = [`h ${FRI22} 08:00 17:00`, `c ${FRI22} 14:00 20:00`];
+      const NIGHT = [`h ${SAT23} 22:00 06:00`, `c ${SUN24} 05:00 10:00`];
+      check("Overlap on one day", minutes(...DAY), [180]);
+      check("One ends at 17:00, the next starts at 17:00", minutes(`h ${FRI22} 08:00 17:00`, `c ${FRI22} 17:00 20:00`), []);
+      check("One minute is an overlap", minutes(`h ${FRI22} 08:00 17:01`, `c ${FRI22} 17:00 20:00`), [1]);
+      check("A shift inside another one", minutes(`h ${FRI22} 08:00 20:00`, `c ${FRI22} 10:00 11:00`), [60]);
+      check("Across midnight", minutes(...NIGHT), [60]);
+      check("The other order gives the same", minutes(...[...NIGHT].reverse()), [60]);
+      check("Until 00:00 and from 00:00", minutes(`h ${SAT23} 18:00 00:00`, `c ${SUN24} 00:00 06:00`), []);
+      check("Across the end of a month and a year",
+        [minutes("h 2027-01-31 22:00 06:00", "c 2027-02-01 04:30 10:00"), minutes("h 2026-12-31 22:00 06:00", "c 2027-01-01 05:45 10:00")], [[90], [15]]);
+      check("Two nights apart", minutes(`h ${FRI22} 22:00 06:00`, `c ${SUN24} 05:00 10:00`), []);
+      check("Three shifts at the same time, two by two", minutes(`h ${FRI22} 08:00 14:00`, `c ${FRI22} 10:00 16:00`, `h ${FRI22} 13:00 18:00`), [240, 60, 180]);
+
+      const open = (now) => openOverlaps(list(...DAY), new Date(now)).length;
+      check("Open until the overlap ends, not the last shift", [`${FRI22}T16:59`, `${FRI22}T17:00`].map(open), [1, 0]);
+
+      const changed = (oldList, newList) => newOverlaps(oldList, newList).map((pair) => pair.minutes);
+      const saved = list(...DAY);
+      const moved = (rosteredStart) => [saved[0], { ...saved[1], rosteredStart }];
+      check("Only new or longer overlaps", [
+        changed([saved[0]], saved), changed(saved, saved), changed(saved, moved("15:00")), changed(saved, moved("13:00")), changed(saved, moved("17:00")),
+      ], [[180], [], [], [240], []]);
+      check("A shift does not overlap with itself", changed([saved[0]], [{ ...saved[0], rosteredEnd: "18:00" }]), []);
+
+      const twinOf = (changes) => Boolean(findTwin({ ...saved[0], id: "new", ...changes }, saved));
+      check("The same shift again", [twinOf({}), twinOf({ workplaceId: "c" }), twinOf({ rosteredEnd: "18:00" }), twinOf({ id: "s0" })], [true, false, false, false]);
+
+      check("Total says if both shifts are in it", [addUp(saved).includesOverlap, addUp([saved[0]]).includesOverlap], [true, false]);
+      const overMonths = list("h 2027-01-31 22:00 06:00", "c 2027-02-01 04:30 10:00");
+      check("Overlap over two months: no month counts hours twice", ["2027-01", "2027-02"].map((month) => addUp(shiftsInMonth(month, overMonths)).includesOverlap), [false, false]);
+
+      const problems = (...texts) => groupOverlaps(findOverlaps(list(...texts)));
+      const [day] = problems(...DAY);
+      const [night] = problems(...NIGHT);
+      const [same] = problems(`h ${FRI22} 08:00 14:00`, `h ${FRI22} 13:30 18:00`);
+      const all = problems(`h ${FRI22} 08:00 14:00`, `c ${FRI22} 10:00 16:00`, `h ${FRI22} 13:00 18:00`);
+      const chain = problems(`h ${FRI22} 08:00 12:00`, `c ${FRI22} 11:00 16:00`, `h ${FRI22} 15:00 18:00`);
+      const title = (group) => overlapTitle(group, nameOf);
+      check("Three at the same time are one problem", all.map(title), ["Fri 22 Jan: 3 shifts overlap"]);
+      check("A with B and B with C are one problem", chain.map(title), ["Fri 22 Jan: 3 shifts overlap"]);
+      check("Two chains that a later shift joins are one problem",
+        problems(`h ${FRI22} 08:00 20:00`, `c ${FRI22} 09:00 10:00`, `c ${FRI22} 18:00 23:00`, `h ${FRI22} 22:00 23:30`).map(({ shifts }) => shifts.length), [4]);
+      check("Different days are separate problems", problems(...DAY, ...NIGHT).map(title), [title(day), title(night)]);
+      check("Two shifts next to an overlap are separate", problems(...DAY, `h ${FRI22} 20:00 23:00`).map(({ shifts }) => shifts.length), [2]);
+      check("Line with three shifts", overlapLine(chain[0], nameOf),
+        "Fri 22 Jan: 3 shifts overlap, Harbour 08:00-12:00, Cafe 11:00-16:00 and Harbour 15:00-18:00");
+      check("Titles", [day, night, same].map(title), [
+        "Fri 22 Jan: Harbour and Cafe overlap by 3 hours", "Sun 24 Jan: Harbour and Cafe overlap by 1 hour",
+        "Fri 22 Jan: two shifts at Harbour overlap by 30 minutes"]);
+      check("Lines with both shifts", [day, night].map((pair) => overlapLine(pair, nameOf)), [
+        "Fri 22 Jan: Harbour 08:00-17:00 and Cafe 14:00-20:00, 3 hours",
+        "Sun 24 Jan: Harbour Sat 22:00-06:00 and Cafe 05:00-10:00, 1 hour"]);
+      check("Notes on both days of a night", [SAT23, SUN24, FRI22].map((date) => overlapNotes(date, list(...NIGHT))),
+        [["Overlaps with Sunday's shift by 1 hour"], ["Overlaps with Saturday's shift by 1 hour"], []]);
+
+      // In a paste
+      const at = (date, rosteredStart, rosteredEnd) => ({
+        kind: "shift", weekday: null, notes: [], warnings: [], minutes: null, action: "",
+        shift: shift({ date, rosteredStart, rosteredEnd }),
+      });
+      const result = (item, items, savedShifts) => {
+        const { sameDay, canTick, isClean, isSaved, errors } = checkFound(item, items, savedShifts, [cafe]);
+        return [sameDay.length, canTick, isClean, isSaved, errors];
+      };
+      const savedNight = [shift({ id: "n", date: SAT23, rosteredStart: "22:00", rosteredEnd: "06:00", rate: 30 })];
+      const [early, late] = [at(SUN24, "05:00", "10:00"), at(SUN24, "06:00", "10:00")];
+      check("Paste: a saved shift from the night before needs a choice", [result(early, [early], savedNight), result(late, [late], savedNight)],
+        [[1, false, false, false, []], [0, true, true, false, []]]);
+      check("Paste: at the same time at another workplace, no choice needed", result(early, [early], [{ ...savedNight[0], workplaceId: "w2" }]), [0, true, true, false, []]);
+      const nightItem = at(SAT23, "22:00", "06:00");
+      check("Paste: overlap across midnight inside the message is not ticked", result(early, [nightItem, early], []), [0, true, false, false, []]);
+      const again = at(SUN24, "05:00", "10:00");
+      check("Paste: the same shift twice can only be saved once", [early, again].map((item) => result(item, [early, again], [])[1]), [true, false]);
     }
 
     // Input checks

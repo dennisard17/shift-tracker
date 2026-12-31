@@ -268,7 +268,7 @@ function foundRow(item) {
   };
 
   const action = element("select");
-  const actionLabel = labelled("You already have a shift on this date", action);
+  const actionLabel = labelled("", action);
   let actionIds = "";
   action.addEventListener("input", () => {
     item.action = action.value;
@@ -282,12 +282,14 @@ function foundRow(item) {
     const ids = sameDay.map(({ id }) => id).join();
     if (ids === actionIds) return;
     actionIds = ids;
+    actionLabel.firstChild.textContent = sameDay.some(({ date }) => date === shift.date)
+      ? "You already have a shift on this date" : "You already have a shift at this time";
     item.action = "";
     action.replaceChildren(
       new Option("Choose", ""),
       ...sameDay.map((saved) =>
-        new Option(`Replace ${formatTimes(saved.rosteredStart, saved.rosteredEnd)}`, saved.id)),
-      new Option("Add as another shift", "add")
+        new Option(`Replace ${timesWithDay(saved, shift.date)}`, saved.id)),
+      new Option(sameDay.length > 1 ? "Keep all" : "Keep both", "add")
     );
   };
 
@@ -369,7 +371,7 @@ function foundRow(item) {
         : `Unpaid break: ${shift.breakMinutes} min`,
     ];
     const lines = [
-      ...(result.isSaved ? ["Already added"] : []), ...nextDay, ...breakText,
+      ...(result.isSaved ? ["You already have this shift"] : []), ...nextDay, ...breakText,
       ...result.notes.filter((note) => note !== result.reason), // it is next to the switch
     ].map((text) => element("li", text));
     // AM or PM comes first, so do not ask for the times here too.
@@ -405,11 +407,17 @@ function sortRows() {
   };
 }
 
-// All shifts as they would be saved.
-function shiftsAfterReview() {
+// Shows overlaps and the hour limit for all shifts as they would be saved. An
+// overlap with a saved shift is left out if the user chose "Keep both".
+function warnInReview() {
   const { ticked, deleted } = sortRows();
   const deletedIds = deleted.map((row) => row.deleteId);
-  return ticked.map(shiftFromRow).reduce(addOrReplace, data.shifts.filter(({ id }) => !deletedIds.includes(id)));
+  const added = ticked.map((row) => ({ row, shift: shiftFromRow(row) }));
+  const kept = new Set(added.filter(({ row }) => row.item.action === "add").map(({ shift }) => shift.id));
+  const isChosen = ({ first, second }) => samePlace(first, second) &&
+    [[first, second], [second, first]].some(([one, other]) => kept.has(one.id) && data.shifts.includes(other));
+  return showSaveWarning("review-warning", added.map(({ shift }) => shift)
+    .reduce(addOrReplace, data.shifts.filter(({ id }) => !deletedIds.includes(id))), isChosen);
 }
 
 const unclearText = (count) => `${countShifts(count)} still ${count === 1 ? "needs" : "need"} AM or PM`;
@@ -430,11 +438,11 @@ function updateReview() {
   const save = isPart
     ? `Save ${ticked.length} of ${countShifts(possible.length)}`
     : `Save ${countShifts(ticked.length)}`;
-  const isOver = showLimitWarning("review-limit", shiftsAfterReview());
+  const hasWarning = warnInReview();
   byId("review-save").textContent = [
     (ticked.length > 0 || deleted.length === 0) && save,
     deleted.length > 0 && `${ticked.length > 0 ? "delete" : "Delete"} ${countShifts(deleted.length)}`,
-  ].filter(Boolean).join(", ") + (isOver ? " anyway" : "");
+  ].filter(Boolean).join(", ") + (hasWarning ? " anyway" : "");
   byId("review-save").disabled = !hasAnswer;
   // Nothing to save yet, so the question card is the only thing to do.
   byId("review-save").hidden = !hasAnswer && (unclear.length > 0 || review.rows.length === 0);

@@ -35,6 +35,9 @@ function openShiftForm(id = null, open = openScreen, workplaceId = "", date = ""
   startPicker.fill(shift?.rosteredStart ?? "");
   endPicker.fill(shift?.rosteredEnd ?? "");
   showBreak(String(shift?.breakMinutes ?? 0));
+  overlapIds = "";
+  byId("shift-overlap").hidden = true;
+  shiftForm.elements.overlapAction.replaceChildren(new Option("Choose", ""));
   showShiftPay();
   openForm(shiftForm, open);
 }
@@ -92,11 +95,12 @@ function readShiftForm() {
 
 // The shift as it would be saved. Starts from the old shift, so saved data we do
 // not show (old actual times) is kept.
-function shiftFromForm() {
+// A new shift takes the place of the one it replaces.
+function shiftFromForm(replaced) {
   const input = readShiftForm();
-  const old = findShift(editingId);
+  const old = findShift(editingId) ?? replaced;
   const shift = {
-    ...old, ...input, id: editingId ?? newId(), breakMinutes: Number(input.breakMinutes),
+    ...old, ...input, id: old?.id ?? newId(), breakMinutes: Number(input.breakMinutes),
   };
   shift.rate = rateForShift(shift, old, findWorkplace(shift.workplaceId), todayText());
   return shift;
@@ -104,21 +108,71 @@ function shiftFromForm() {
 
 const shiftErrors = () => checkShift(readShiftForm(), data.workplaces);
 
+// ---------- Shifts at the same time ----------
+
+let overlapIds = ""; // the shifts in the list of choices
+
+// True if the same shift is saved already. An old twin may still be edited.
+function isTwin(shift) {
+  const old = findShift(editingId);
+  if (old && samePlace(old, shift) && sameTimes(old, shift)) return false;
+  return Boolean(findTwin(shift, data.shifts));
+}
+
+// At the same workplace the user chooses: replace the other shift or keep both.
+function showOverlapChoice(shift) {
+  const others = !shift || isTwin(shift) ? [] : newOverlaps(data.shifts, addOrReplace(data.shifts, shift))
+    .filter(({ first, second }) => samePlace(first, second))
+    .map(({ first, second }) => (first.id === shift.id ? second : first));
+  byId("shift-overlap").hidden = others.length === 0;
+  const ids = others.map(({ id }) => id).join();
+  if (ids === overlapIds) return;
+  overlapIds = ids;
+  shiftForm.elements.overlapAction.replaceChildren(
+    new Option("Choose", ""),
+    ...others.map((other) => new Option(`Replace ${timesWithDay(other, shift.date)}`, other.id)),
+    new Option(others.length > 1 ? "Keep all" : "Keep both", "add")
+  );
+}
+
+// What would be saved: { shift, shifts }
+function formResult() {
+  const action = shiftForm.elements.overlapAction.value;
+  const shift = shiftFromForm(findShift(action));
+  const others = data.shifts.filter(({ id }) => id !== action || id === shift.id);
+  return { shift, shifts: addOrReplace(others, shift) };
+}
+
+function formErrors() {
+  const errors = shiftErrors();
+  if (errors.length > 0) return errors;
+  if (isTwin(shiftFromForm())) return [{ field: "rosteredStart", message: "You already have this shift." }];
+  if (!byId("shift-overlap").hidden && !shiftForm.elements.overlapAction.value) {
+    return [{ field: "overlapAction", message: "Choose if this shift replaces the other one." }];
+  }
+  return [];
+}
+
 function showShiftPay() {
-  const shift = shiftErrors().length === 0 ? shiftFromForm() : null;
+  const isValid = shiftErrors().length === 0;
+  showOverlapChoice(isValid ? shiftFromForm() : null);
+  const { shift, shifts } = isValid ? formResult() : { shift: null, shifts: data.shifts };
   byId("shift-hours").textContent = shift ? formatHours(countedMinutes(shift)) : "";
   byId("shift-pay").textContent = shift ? formatMoney(payCents(shift) / 100) : "\u2013";
-  const isOver = showLimitWarning("shift-limit", shift ? addOrReplace(data.shifts, shift) : data.shifts);
-  byId("shift-save").textContent = isOver ? "Save anyway" : "Save shift";
+  // The list of choices above already asks about the same workplace.
+  const isAsked = ({ first, second }) =>
+    samePlace(first, second) && ["", "add"].includes(shiftForm.elements.overlapAction.value);
+  const hasWarning = showSaveWarning("shift-warning", shifts, isAsked);
+  byId("shift-save").textContent = hasWarning ? "Save anyway" : "Save shift";
 }
 shiftForm.addEventListener("input", showShiftPay);
 
-const shiftFormIsFine = setUpErrors(shiftForm, shiftErrors);
+const shiftFormIsFine = setUpErrors(shiftForm, formErrors);
 
 shiftForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!shiftFormIsFine()) return;
-  const shift = shiftFromForm();
+  const { shift, shifts } = formResult();
   if (isLongShift(shift)) {
     const length = shiftLength(shift.rosteredStart, shift.rosteredEnd);
     const confirmed = await ask({
@@ -129,7 +183,7 @@ shiftForm.addEventListener("submit", async (event) => {
     });
     if (!confirmed) return;
   }
-  if (saveFromForm(shiftForm, { ...data, shifts: addOrReplace(data.shifts, shift) }, leaveShiftForm)) {
+  if (saveFromForm(shiftForm, { ...data, shifts }, leaveShiftForm)) {
     if (!showGroup(`shift-${shift.id}`) && isMonthOpen()) focusDay();
     tellSaved("Shift saved.", [shift]);
   }

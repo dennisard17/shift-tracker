@@ -113,6 +113,7 @@ function render() {
   renderHome(groups);
   renderShifts(groups);
   renderMonth();
+  renderOverlaps();
   renderLimit();
   renderEarnings();
   renderWorkplaces();
@@ -182,7 +183,8 @@ function nameWithColour(workplace, tag = "strong") {
 function shiftGroup(key, title, shifts) {
   const total = addUp(shifts);
   const text = `${formatHours(total.minutes)}, ${formatMoney(total.cents / 100)}` +
-    (total.includesPlanned ? ", includes planned shifts" : "");
+    (total.includesPlanned ? ", includes planned shifts" : "") +
+    (total.includesOverlap ? ", includes overlapping shifts" : "");
   return foldable(key, "group", element("strong", title), element("span", text, "totals"));
 }
 

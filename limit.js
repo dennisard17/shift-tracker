@@ -22,10 +22,12 @@ function limitPeriod(start, shifts, limit, now = new Date()) {
   const covered = coverage(start, limit.ranges);
   if (covered === "none") return null;
   const end = addDays(start, PERIOD_DAYS - 1);
-  const { minutes, includesPlanned } =
+  const { minutes, includesPlanned, includesOverlap } =
     addUp(shifts.filter(({ date }) => start <= date && date <= end), now);
   const maximum = Math.round(limit.hours * 60);
-  return { start, minutes, maximum, isOver: minutes > maximum, isPart: covered === "part", includesPlanned };
+  return {
+    start, minutes, maximum, isOver: minutes > maximum, isPart: covered === "part", includesPlanned, includesOverlap,
+  };
 }
 
 // Every period with a shift. Periods start on every Monday, so they overlap and

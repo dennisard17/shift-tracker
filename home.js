@@ -28,6 +28,7 @@ function renderHome({ thisWeek }) {
   const length = byId("week-pay").textContent.length + byId("week-hours").textContent.length;
   byId("week-totals").classList.toggle("long", length > 12); // smaller, so both fit on one line
   byId("week-hours-note").textContent = total.includesPlanned ? "Includes planned shifts" : "Total hours";
+  byId("week-overlap").hidden = !total.includesOverlap;
 
   byId("later").hidden = data.shifts.length === 0;
   byId("later-list").replaceChildren(...later.map(laterRow));
