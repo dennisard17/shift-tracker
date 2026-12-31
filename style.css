@@ -105,6 +105,23 @@ footer p + p { margin-top: 0.25rem; }
 }
 .saved-note:empty, .bottom-bar p:empty { display: none; }
 
+/* ---------- Name in the header and opening animation (splash.js) ---------- */
+
+.screen-head #app-name { font: 700 1.75rem/1 var(--titles); letter-spacing: -0.03em; white-space: nowrap; }
+#logo, #big, #glow { stroke: none; } /* the other pictures are lines */
+#logo { height: 0.7714em; vertical-align: -0.0614em; overflow: visible; } /* the coral stem stands on the baseline */
+#logo-rest { display: inline-block; }
+
+/* The class "opening" is set in index.html. If splash.js fails, the two
+   animations end the splash and show the logo without it. */
+#splash { display: none; position: fixed; inset: 0; z-index: 2; background: var(--ground); touch-action: none; }
+.opening #splash { display: block; animation: splash-end 0s 2.8s forwards; }
+.opening #logo { visibility: hidden; animation: logo-show 0s 2.8s forwards; }
+@keyframes splash-end { to { visibility: hidden; } }
+@keyframes logo-show { to { visibility: visible; } }
+#glow, #big { position: absolute; top: 36%; left: 50%; width: 112px; height: 137.57px; margin: -68.78px 0 0 -56px; opacity: 0; overflow: visible; transform-origin: 0 0; }
+#glow { filter: blur(22px); }
+
 /* ---------- Tabs, with "Add shifts" floating above them ---------- */
 
 .has-update { --update-space: 3.5rem; }
