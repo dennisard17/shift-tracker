@@ -9,10 +9,9 @@ One dashboard for casual shifts, hours and estimated pay
 - See a whole month in a calendar, and tap a day to see or add shifts.
 - See all shifts grouped by week. Past weeks are grouped by month.
 - See the hours and estimated pay before tax for each shift, week and month. They use rostered times.
+- See your earnings per month or week, what is earned and planned, your average per hour at each workplace, and how it compares with your usual.
 - Set an optional work hour limit per 2 weeks. The app warns before you save a shift that goes over it. It counts rostered hours in this app only and is a guide.
 - When a rate changes, choose if it is for today and later only, or for all shifts.
-
-The rest of the dashboard comes next.
 
 ## How to open it
 Download or clone the repo, then open `index.html` in a browser. There is nothing to install.

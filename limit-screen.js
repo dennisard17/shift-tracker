@@ -11,7 +11,7 @@ const fullDate = (date) => formatDay(date, { day: "numeric", month: "short", yea
 function renderLimit() {
   const { limit } = data;
   const isOn = isLimitOn(limit);
-  byId("limit-link").textContent = limit && !isOn ? "Work hour limit is off" : "Work hour limit";
+  byId("limit-state").textContent = !limit ? "" : isOn ? `${formatHours(limit.hours * 60)} per 2 weeks` : "Off";
   const { current, over } = isOn ? homeLimit(data.shifts, limit) : { current: null, over: [] };
   byId("limit-over").replaceChildren(...(over.length > 0 ? [overCard(over)] : []));
 
@@ -20,24 +20,39 @@ function renderLimit() {
   const note = isOn ? limitDatesNote(limit.ranges, todayText()) : null;
   if (note?.kind === "ended") parts.push(endedNote(note.date));
   if (note?.kind === "later" && !current) {
-    parts.push(element("p", `Next limit dates start on ${fullDate(note.date)}`, "card limit-note"));
+    parts.push(limitButton(`Next limit dates start on ${fullDate(note.date)}`, "text-button"));
   }
+  if (limit && !isOn) parts.push(limitButton("Work hour limit is off", "text-button"));
   byId("limit-now").replaceChildren(...parts);
+}
+
+// Opens the limit screen. As the title of a card, the whole card can be tapped.
+function limitButton(text, className) {
+  const button = element("button", text, className);
+  button.type = "button";
+  button.addEventListener("click", openLimitForm);
+  return button;
+}
+
+function limitTitle(text) {
+  const title = element("h2");
+  title.append(limitButton(text, "card-link"));
+  return title;
 }
 
 function endedNote(date) {
   const card = element("div", "", "card limit-note");
-  const button = element("button", "Add new dates?", "text-button");
-  button.type = "button";
-  button.addEventListener("click", openLimitForm);
-  card.append(element("p", `Your limit dates ended on ${fullDate(date)}.`), button);
+  card.append(
+    element("p", `Your limit dates ended on ${fullDate(date)}.`),
+    limitButton("Add new dates?", "text-button")
+  );
   return card;
 }
 
 function currentCard(period) {
   const card = element("div", "", "card limit-card");
   const top = element("div", "", "row");
-  top.append(element("h2", "Work hour limit"), element("span", limitDates(period), "muted"));
+  top.append(limitTitle("Work hour limit"), element("span", limitDates(period), "muted"));
   card.append(
     top,
     element("strong", `${limitTotal(period)}, ${shortHours(period.maximum - period.minutes).replace(" h", "")} left`, "limit-total"),
@@ -52,7 +67,7 @@ function overCard([first, ...others]) {
   const card = element("section", "", "card limit-card over");
   card.setAttribute("aria-label", "Over your work hour limit");
   card.append(
-    element("h2", `Over your limit by ${exactTime(first.minutes - first.maximum)}`),
+    limitTitle(`Over your limit by ${exactTime(first.minutes - first.maximum)}`),
     element("p", limitDates(first), "soft"),
     element("strong", limitTotal(first), "limit-total"),
     limitBar(first),

@@ -4,9 +4,6 @@
 const HOUR_HEIGHT = 8; // pixels in the week view
 const MIN_LABEL_HEIGHT = 18;
 
-// "$165.00" -> "$165", but "$112.50" stays
-const shortMoney = (cents) => formatMoney(cents / 100).replace(/\.00$/, "");
-
 // A button for one shift. It opens the form, where it can also be deleted.
 function shiftButton(shift, className) {
   const button = element("button", "", className);
@@ -136,22 +133,31 @@ function shiftDetails(shift) {
   return [middle, amounts];
 }
 
+const NOTE_TIME = 6000; // the note lies over the page, so it goes away by itself
+let noteTimer;
+
 // Says what was saved, because it may be in a week that is not on this screen.
 function tellSaved(text, shifts = []) {
   if (topScreen() === "paste-screen") byId("paste-note").textContent = text;
+  if (topScreen() === "settings-screen") byId("settings-note").textContent = text;
+  if (!isTab(topScreen())) return;
+  byId("tab-note").textContent = text;
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => { byId("tab-note").textContent = ""; }, NOTE_TIME);
   if (topScreen() === "home-screen") {
     const monday = mondayOf(todayText());
     const isElsewhere = shifts.some(({ date }) => mondayOf(date) !== monday);
-    byId("saved-note").textContent = text + (isElsewhere ? " To see it, open the whole month." : "");
+    if (isElsewhere) byId("tab-note").textContent += " To see it, open Calendar.";
   }
   if (isMonthOpen()) {
     const moved = shifts.find(({ date }) => date !== calendar.day);
-    byId("month-note").textContent = moved
-      ? text.replace(/\.$/, ` on ${formatShortDate(moved.date).replace(",", "")}.`)
-      : text;
+    if (moved) {
+      byId("tab-note").textContent = text.replace(/\.$/, ` on ${formatShortDate(moved.date).replace(",", "")}.`);
+    }
   }
 }
 
+byId("open-settings").addEventListener("click", () => openScreen("settings-screen"));
 byId("open-workplaces").addEventListener("click", () => openScreen("workplaces-screen"));
 
 // The first time, the user adds a workplace and goes straight on to pasting.
