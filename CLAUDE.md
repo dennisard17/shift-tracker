@@ -128,6 +128,11 @@ allowances, public holiday rates, tax.
 - Plain HTML, CSS and JavaScript, no frameworks. Runs on GitHub Pages.
 - Save data only in the browser (localStorage).
 - Must work well on a phone.
+- index.html and tests.html load every css and js file with the same
+  version, such as app.js?v=21, so browsers never mix old and new files.
+  Every PR that changes a css or js file raises this version in both
+  pages. Fonts get a version only if their files change. tests.html
+  checks this, but only when it is opened from a web address.
 
 # Limits
 - Never put real shifts, pay, employer names or personal data in the

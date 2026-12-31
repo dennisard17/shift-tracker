@@ -14,10 +14,10 @@
   <p id="summary"></p>
   <ol id="results"></ol>
 
-  <script src="hours.js"></script>
-  <script src="week.js"></script>
-  <script src="month.js"></script>
-  <script src="roster.js"></script>
+  <script src="hours.js?v=21"></script>
+  <script src="week.js?v=21"></script>
+  <script src="month.js?v=21"></script>
+  <script src="roster.js?v=21"></script>
   <script>
     let failed = 0;
     let total = 0;
@@ -527,7 +527,45 @@
     check("Name already used", workplaceErrors({ name: "example cafe" }), ["name"]);
     check("Editing can keep the same name", workplaceErrors({ name: "Example Cafe" }, "w1"), []);
 
-    document.getElementById("summary").textContent = `${total - failed} of ${total} tests passed`;
+    // File versions. With one version for all files, the browser cannot mix old
+    // cached files with new ones.
+    const localFiles = (page) => [...page.querySelectorAll("script[src], link[rel=stylesheet]")]
+      .map((node) => node.getAttribute("src") ?? node.getAttribute("href"))
+      .filter((file) => !/^(https?:)?\/\//.test(file));
+    const versionProblems = (files) => {
+      const versionOfFile = (file) => file.match(/\?v=(\d+)$/)?.[1];
+      const versions = new Set(files.map(versionOfFile).filter(Boolean));
+      return [
+        ...files.filter((file) => !versionOfFile(file)).map((file) => `${file} has no version`),
+        ...(versions.size > 1 ? [`different versions: ${[...versions].join(", ")}`] : []),
+      ];
+    };
+    check("A missing version is found", versionProblems(["a.css?v=2", "b.js"]), ["b.js has no version"]);
+    check("Different versions are found", versionProblems(["a.css?v=2", "b.js?v=3"]), ["different versions: 2, 3"]);
+
+    async function checkVersions() {
+      const own = localFiles(document);
+      check("tests.html: all files have the same version", versionProblems(own), []);
+      // A page opened as a file may not read other files.
+      if (location.protocol === "file:") {
+        return ". Not checked: the file versions in index.html. Open tests.html on the live site to check them.";
+      }
+      const text = await (await fetch("index.html", { cache: "no-store" })).text();
+      const files = localFiles(new DOMParser().parseFromString(text, "text/html"));
+      check("index.html: style.css and the scripts are found",
+        [files.some((file) => file.startsWith("style.css")), files.some((file) => file.startsWith("app.js"))], [true, true]);
+      check("index.html and tests.html: all files have the same version", versionProblems([...files, ...own]), []);
+      return "";
+    }
+
+    checkVersions()
+      .catch((error) => {
+        check("The file versions can be checked", String(error), "");
+        return "";
+      })
+      .then((note) => {
+        document.getElementById("summary").textContent = `${total - failed} of ${total} tests passed${note}`;
+      });
   </script>
 </body>
 </html>
