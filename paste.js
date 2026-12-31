@@ -405,6 +405,13 @@ function sortRows() {
   };
 }
 
+// All shifts as they would be saved.
+function shiftsAfterReview() {
+  const { ticked, deleted } = sortRows();
+  const deletedIds = deleted.map((row) => row.deleteId);
+  return ticked.map(shiftFromRow).reduce(addOrReplace, data.shifts.filter(({ id }) => !deletedIds.includes(id)));
+}
+
 const unclearText = (count) => `${countShifts(count)} still ${count === 1 ? "needs" : "need"} AM or PM`;
 
 function updateReview() {
@@ -423,10 +430,11 @@ function updateReview() {
   const save = isPart
     ? `Save ${ticked.length} of ${countShifts(possible.length)}`
     : `Save ${countShifts(ticked.length)}`;
+  const isOver = showLimitWarning("review-limit", shiftsAfterReview());
   byId("review-save").textContent = [
     (ticked.length > 0 || deleted.length === 0) && save,
     deleted.length > 0 && `${ticked.length > 0 ? "delete" : "Delete"} ${countShifts(deleted.length)}`,
-  ].filter(Boolean).join(", ");
+  ].filter(Boolean).join(", ") + (isOver ? " anyway" : "");
   byId("review-save").disabled = !hasAnswer;
   // Nothing to save yet, so the question card is the only thing to do.
   byId("review-save").hidden = !hasAnswer && (unclear.length > 0 || review.rows.length === 0);

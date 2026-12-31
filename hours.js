@@ -105,8 +105,9 @@ function formatDay(date, options) {
 }
 
 // "2027-01-18" -> "18 - 24 Jan 2027". Month and year show twice if they differ.
-function formatWeek(monday) {
-  const sunday = addDays(monday, 6);
+// With 14 days it shows 2 weeks.
+function formatWeek(monday, days = 7) {
+  const sunday = addDays(monday, days - 1);
   const start = { day: "numeric" };
   if (monday.slice(0, 7) !== sunday.slice(0, 7)) start.month = "short";
   if (monday.slice(0, 4) !== sunday.slice(0, 4)) start.year = "numeric";
@@ -253,7 +254,7 @@ function colourHex(workplace) {
 
 // ---------- Saved data ----------
 
-const DATA_VERSION = 4;
+const DATA_VERSION = 5;
 
 // Each step changes data from one version to the next. Shifts stay the same.
 const MIGRATIONS = {
@@ -268,6 +269,8 @@ const MIGRATIONS = {
   2: (workplace) => ({ usualBreak: null, usualTime: null, ...workplace }),
   // Version 4 has a colour. The first six workplaces get different ones.
   3: (workplace, index) => ({ colour: COLOURS[index % COLOURS.length].id, ...workplace }),
+  // Version 5 has a work hour limit, see migrateData. Workplaces stay the same.
+  4: (workplace) => workplace,
 };
 
 const versionOf = (saved) => saved.version ?? 1;
@@ -279,7 +282,7 @@ function migrateData(saved) {
   for (let version = versionOf(saved); version < DATA_VERSION; version += 1) {
     workplaces = workplaces.map(MIGRATIONS[version]);
   }
-  return { ...saved, version: DATA_VERSION, workplaces };
+  return { ...saved, version: DATA_VERSION, workplaces, limit: saved.limit ?? null };
 }
 
 // True if this app knows how to read the data.

@@ -10,14 +10,15 @@
   </style>
 </head>
 <body>
-  <h1>Tests for hours.js, week.js, month.js and roster.js</h1>
+  <h1>Tests for hours.js, week.js, month.js, limit.js and roster.js</h1>
   <p id="summary"></p>
   <ol id="results"></ol>
 
-  <script src="hours.js?v=21"></script>
-  <script src="week.js?v=21"></script>
-  <script src="month.js?v=21"></script>
-  <script src="roster.js?v=21"></script>
+  <script src="hours.js?v=22"></script>
+  <script src="week.js?v=22"></script>
+  <script src="month.js?v=22"></script>
+  <script src="limit.js?v=22"></script>
+  <script src="roster.js?v=22"></script>
   <script>
     let failed = 0;
     let total = 0;
@@ -196,10 +197,14 @@
         weekdayRate: 30, saturdayRate: null, sundayRate: null }]);
     check("Old shifts are not changed", migrated.shifts, old.shifts);
     check("Migrating again changes nothing", migrateData(migrated), migrated);
-    check("Data from a newer app is not readable", isReadable({ ...migrated, version: 5 }), false);
+    check("Data from a newer app is not readable", isReadable({ ...migrated, version: 6 }), false);
     const version2 = { version: 2, workplaces: [cafe], shifts: old.shifts };
     check("Version 2 data gets the new empty settings", migrateData(version2),
-      { version: 4, workplaces: [{ colour: "coral", usualBreak: null, usualTime: null, ...cafe }], shifts: old.shifts });
+      { version: 5, workplaces: [{ colour: "coral", usualBreak: null, usualTime: null, ...cafe }], shifts: old.shifts, limit: null });
+    const version4 = { version: 4, workplaces: [{ ...cafe, colour: "aqua", usualBreak: 30, usualTime: null }], shifts: old.shifts };
+    check("Version 4: only an empty limit is added", migrateData(version4), { ...version4, version: 5, limit: null });
+    const version5 = { ...version4, version: 5, limit: { isOn: true, hours: 48, ranges: [] } };
+    check("Version 5: the limit stays", migrateData(version5), version5);
     const seven = Array.from({ length: 7 }, (_, i) => ({ ...cafe, id: `w${i}`, usualBreak: 15, usualTime: "evening" }));
     const version3 = { version: 3, workplaces: seven, shifts: old.shifts };
     check("Version 3: the first six workplaces get different colours",
@@ -508,6 +513,88 @@
     check("Same shifts, same total in Month and List",
       [addUp(shiftsInMonth("2027-01", newYear)), addUp(listMonth.weeks.flatMap(({ shifts }) => shifts))]
         .map(({ minutes, cents }) => [minutes, cents]), [[840, 42000], [840, 42000]]);
+
+    // Work hour limit
+    {
+      const limitOf = (hours, ...dates) => ({
+        isOn: true, hours, ranges: dates.map((text) => ({ from: text.split(" ")[0], to: text.split(" ")[1] })),
+      });
+      // Shifts that add up to these minutes in the week of this Monday.
+      const weekOf = (monday, minutes) => {
+        const made = [];
+        for (let left = minutes, day = 0; left > 0; left -= 600, day += 1) {
+          const length = Math.min(left, 600);
+          const end = `${String(8 + Math.floor(length / 60)).padStart(2, "0")}:${String(length % 60).padStart(2, "0")}`;
+          made.push(shift({ id: `${monday}-${day}`, date: addDays(monday, day), rosteredStart: "08:00", rosteredEnd: end, rate: 30 }));
+        }
+        return made;
+      };
+      const NOW = new Date(2027, 0, 13, 7);
+      const [M0, M1, M2, M3] = ["2027-01-04", "2027-01-11", "2027-01-18", "2027-01-25"];
+      const threeWeeks = [...weekOf(M0, 1200), ...weekOf(M1, 1560), ...weekOf(M2, 1440)];
+      const overIn = (shifts, limit) => limitPeriods(shifts, limit, NOW).filter(({ isOver }) => isOver)
+        .map(({ start, minutes }) => [start, minutes / 60]);
+      check("Weeks of 20, 26 and 24 hours: only the second period is over", overIn(threeWeeks, limitOf(48)), [[M1, 50]]);
+      check("The first period is 46 hours", limitPeriod(M0, threeWeeks, limitOf(48), NOW).minutes, 46 * 60);
+      check("Exactly 48 is not over", overIn([...weekOf(M0, 1440), ...weekOf(M1, 1440)], limitOf(48)), []);
+      check("48 hours 15 minutes is over", overIn([...weekOf(M0, 1440), ...weekOf(M1, 1455)], limitOf(48)), [[M0, 48.25]]);
+      check("One minute over is over", overIn([...weekOf(M0, 1440), ...weekOf(M1, 1441)], limitOf(48)).length, 1);
+      check("A limit of 37.5 hours", [overIn(weekOf(M0, 2250), limitOf(37.5)).length, overIn(weekOf(M0, 2251), limitOf(37.5)).length], [0, 2]);
+      const night = [shift({ date: "2027-01-17", rosteredStart: "20:00", rosteredEnd: "04:00", breakMinutes: 30, rate: 30 })];
+      check("Break not counted, past midnight counts on its start date",
+        [M0, M1, M2].map((start) => limitPeriod(start, night, limitOf(48), NOW).minutes), [450, 450, 0]);
+
+      const coverages = (...dates) => [M0, M1, M2, M3].map((start) => coverage(start, limitOf(48, ...dates).ranges));
+      check("No dates: always", coverages(), ["all", "all", "all", "all"]);
+      check("Dates that cover part of a period", coverages("2027-01-18 2027-01-31"), ["none", "part", "all", "part"]);
+      check("Dates that follow each other are one", coverages("2027-01-04 2027-01-10", "2027-01-11 2027-01-17"),
+        ["all", "part", "none", "none"]);
+      const partly = limitPeriod(M1, threeWeeks, limitOf(48, "2027-01-24 2027-01-24"), NOW);
+      check("Partly in the dates: all hours count", [partly.isPart, partly.minutes / 60, partly.isOver], [true, 50, true]);
+      check("Outside the dates: not checked", overIn(threeWeeks, limitOf(48, "2027-03-01 2027-03-31")), []);
+
+      const homeOf = (shifts, limit) => {
+        const { current, over } = homeLimit(shifts, limit, NOW);
+        return [current && [current.start, current.minutes / 60, current.includesPlanned], over.map(({ start }) => start)];
+      };
+      check("Home shows the fullest period and what is over", homeOf(threeWeeks, limitOf(48)), [[M1, 50, true], [M1]]);
+      check("Home: the period from last week can be the fullest", homeOf([...weekOf(M0, 1200), ...weekOf(M1, 60)], limitOf(48)), [[M0, 21, false], []]);
+      check("Home: nothing planned", homeOf(weekOf(M0, 1200), limitOf(48)), [[M0, 20, false], []]);
+      check("Home: finished periods are not over", homeOf(weekOf("2026-12-28", 3000), limitOf(48)), [[M1, 0, false], []]);
+      check("Home: outside the dates", homeOf(threeWeeks, limitOf(48, "2027-03-01 2027-03-31")), [null, []]);
+
+      const datesNote = (...dates) => limitDatesNote(limitOf(48, ...dates).ranges, "2027-07-10");
+      check("No dates: no text about dates", datesNote(), null);
+      check("Today in the dates: no text about dates", datesNote("2027-07-01 2027-07-10"), null);
+      check("All dates ended", datesNote("2027-03-01 2027-06-30", "2027-01-01 2027-01-31"), { kind: "ended", date: "2027-06-30" });
+      check("Dates start later", datesNote("2027-03-01 2027-06-30", "2028-03-01 2028-06-30", "2027-09-01 2027-09-02"),
+        { kind: "later", date: "2027-09-01" });
+
+      const starts = (oldShifts, newShifts, limit = limitOf(48)) =>
+        newlyOver(oldShifts, newShifts, limit, NOW).map(({ start }) => start);
+      const twoWeeks = threeWeeks.slice(0, -1); // the last week is 20 hours, so no period is over
+      check("A new shift puts a period over", starts(twoWeeks, threeWeeks), [M1]);
+      check("Already over and the same: no warning", starts(threeWeeks, threeWeeks), []);
+      check("More over: warning", starts(threeWeeks, [...threeWeeks, ...weekOf(M2, 60)]), [M1]);
+      check("Less, but still over: no warning", starts([...threeWeeks, ...weekOf(M2, 60)], threeWeeks), []);
+      check("A replaced shift is not counted twice",
+        starts(twoWeeks, twoWeeks.map((old, i) => (i === 0 ? { ...old, rosteredEnd: "17:00" } : old))), []);
+      check("Off wins over dates", starts(twoWeeks, threeWeeks, { ...limitOf(48, "2027-01-01 2027-12-31"), isOn: false }), []);
+      check("Never set up: no warning", starts(twoWeeks, threeWeeks, null), []);
+
+      check("Limit texts", [limitTotal(limitPeriod(M1, threeWeeks, limitOf(48), NOW)), limitDates({ start: M3 }),
+        exactTime(15), exactTime(135), exactTime(60)],
+        ["50 of 48 hours", "25 Jan - 7 Feb 2027", "15 minutes", "2 hours 15 minutes", "1 hour"]);
+      const limitErrors = (isOn, hours, ...dates) => checkLimit({
+        isOn, hours, ranges: dates.map(([from, to]) => ({ from, to, fields: { from: "from", to: "to" } })),
+      }).map(({ field, message }) => `${field}: ${message}`);
+      check("Limit form is fine", [limitErrors(true, "48"), limitErrors(false, ""), limitErrors(true, "37.5", ["2027-01-01", "2027-01-01"])], [[], [], []]);
+      check("On without hours", limitErrors(true, ""), ["hours: Enter the maximum hours per 2 weeks."]);
+      check("Hours that cannot be right", ["0", "-5", "337", "invalid"].map((hours) => limitErrors(false, hours).length), [1, 1, 1, 1]);
+      check("End date before start date", limitErrors(true, "48", ["2027-06-30", "2027-03-01"]), ["to: The end date is before the start date."]);
+      check("Missing dates name the pair", limitErrors(true, "48", ["2027-01-01", "2027-01-02"], ["", ""]),
+        ["from: Dates 2: Choose a start date, or remove these dates.", "to: Dates 2: Choose an end date, or remove these dates."]);
+    }
 
     // Input checks
     check("Good shift has no errors", errorFields({}), []);
