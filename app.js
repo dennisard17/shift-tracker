@@ -1,11 +1,6 @@
 // Saving data, the lists of shifts and workplaces, and the workplace form.
 // User input is always shown with textContent, never as HTML.
 
-const STORAGE_KEY = "shift-tracker";
-// Each old version has its own backup, for example "shift-tracker-backup-v1".
-// A backup is never changed again.
-const backupKey = (version) => `shift-tracker-backup-v${version}`;
-
 // ---------- Saved data ----------
 
 const emptyData = () => ({ version: DATA_VERSION, workplaces: [], shifts: [], limit: null });

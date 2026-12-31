@@ -1,3 +1,8 @@
+# Name
+- The app is called Rosterin everywhere the user sees it. The repo, the web
+  address and the names of saved data stay "shift-tracker". Never change
+  STORAGE_KEY or the backup names, or users lose their shifts.
+
 # Goal
 - One dashboard for people with several casual jobs. It shows rostered
   shifts, actual hours and estimated pay across all workplaces.
@@ -177,6 +182,20 @@ allowances, public holiday rates, tax.
   Every PR that changes a css or js file raises this version in both
   pages. Fonts get a version only if their files change. tests.html
   checks this, but only when it is opened from a web address.
+
+# Install and updates
+- The app can be added to the iPhone Home Screen (manifest.webmanifest and
+  icons/). No service worker, so it needs internet to open.
+- Only an iPhone browser shows the install card. "Not now" hides it for good.
+- Every screen without tabs has its own way back. An installed app has no
+  browser back button.
+- Keep content clear of the notch and home bar: --safe-top and --safe-bottom
+  in style.css.
+- When the app comes back to the foreground it reads the live index.html, at
+  most once per hour. A newer ?v= shows "New version ready" on tab screens.
+  Never reload without a tap, and never show it on a form.
+- A PR that changes only index.html also raises the ?v= version, or phones do
+  not hear about it.
 
 # Limits
 - Never put real shifts, pay, employer names or personal data in the

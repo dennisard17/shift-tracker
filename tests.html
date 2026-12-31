@@ -3,24 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Shift Tracker tests</title>
+  <title>Rosterin tests</title>
   <style>
     body { font: 16px/1.5 system-ui, sans-serif; margin: 1rem; }
     .fail { color: #b3261e; font-weight: bold; }
   </style>
 </head>
 <body>
-  <h1>Tests for hours.js, week.js, month.js, limit.js, overlap.js, earnings.js and roster.js</h1>
+  <h1>Tests for hours.js, week.js, month.js, limit.js, overlap.js, earnings.js, roster.js and install.js</h1>
   <p id="summary"></p>
   <ol id="results"></ol>
 
-  <script src="hours.js?v=24"></script>
-  <script src="week.js?v=24"></script>
-  <script src="month.js?v=24"></script>
-  <script src="limit.js?v=24"></script>
-  <script src="overlap.js?v=24"></script>
-  <script src="earnings.js?v=24"></script>
-  <script src="roster.js?v=24"></script>
+  <script src="hours.js?v=25"></script>
+  <script src="week.js?v=25"></script>
+  <script src="month.js?v=25"></script>
+  <script src="limit.js?v=25"></script>
+  <script src="overlap.js?v=25"></script>
+  <script src="earnings.js?v=25"></script>
+  <script src="roster.js?v=25"></script>
+  <script src="install.js?v=25"></script>
   <script>
     let failed = 0;
     let total = 0;
@@ -215,6 +216,13 @@
     check("Version 3: everything else stays",
       migrateData(version3).workplaces.map(({ colour, ...rest }) => rest), seven);
     check("Version 3: shifts stay", migrateData(version3).shifts, old.shifts);
+    check("The names of saved data never change, or users lose their shifts",
+      [STORAGE_KEY, backupKey(1)], ["shift-tracker", "shift-tracker-backup-v1"]);
+    check("Data of every old version still opens with all shifts",
+      [old, version2, version3, version4, version5].map((saved) => {
+        const opened = JSON.parse(JSON.stringify(saved)); // like from storage
+        return isReadable(opened) && migrateData(opened).shifts.length === saved.shifts.length;
+      }), [true, true, true, true, true]);
     check("A new workplace gets the first free colour",
       nextColour([{ colour: "coral" }, { colour: "lime" }]), "amber");
     check("With six used, the least used colour comes back",
@@ -779,6 +787,21 @@
       check("Paste: overlap across midnight inside the message is not ticked", result(early, [nightItem, early], []), [0, true, false, false, []]);
       const again = at(SUN24, "05:00", "10:00");
       check("Paste: the same shift twice can only be saved once", [early, again].map((item) => result(item, [early, again], [])[1]), [true, false]);
+    }
+
+    // Installing and updating
+    {
+      const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)";
+      const others = ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", "Mozilla/5.0 (Linux; Android 15; Pixel 9)", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"];
+      check("Install card in every iPhone browser", [`${IPHONE} Version/18.5 Safari/604.1`, `${IPHONE} CriOS/138.0 Safari/604.1`].map((text) => isIphoneBrowser(text, false)), [true, true]);
+      check("No install card in the installed app", isIphoneBrowser(IPHONE, true), false);
+      check("No install card on other devices", others.map((text) => isIphoneBrowser(text, false)), [false, false, false]);
+      check("Version of a page", versionIn('<script src="hours.js?v=9"></scr' + 'ipt><script src="app.js?v=26"></scr' + 'ipt>'), 26);
+      check("A page without a version", versionIn("<h1>Welcome to the Wi-Fi</h1>"), null);
+      const NOON = Date.parse("2027-01-22T12:00Z");
+      check("One check per hour", [0, NOON - 59 * 60000, NOON - 60 * 60000, NOON + 60000].map((checkedAt) => isCheckDue(checkedAt, NOON)), [true, false, true, true]);
+      check("Offer only a newer version, also 100 after 99", [[26, 25, 0], [25, 25, 0], [24, 25, 0], [100, 99, 0]].map((versions) => shouldOffer(...versions)), [true, false, false, true]);
+      check("Do not offer the same version again after Update", [shouldOffer(26, 25, 26), shouldOffer(27, 25, 26)], [false, true]);
     }
 
     // Input checks
