@@ -58,7 +58,6 @@ pasteForm.addEventListener("submit", (event) => {
 
 // ---------- Review ----------
 
-const countShifts = (count) => `${count} ${count === 1 ? "shift" : "shifts"}`;
 
 function showReview(workplace, found, unread) {
   for (const item of found) {

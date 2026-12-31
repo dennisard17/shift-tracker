@@ -6,7 +6,6 @@ const MIN_LABEL_HEIGHT = 18;
 
 // "$165.00" -> "$165", but "$112.50" stays
 const shortMoney = (cents) => formatMoney(cents / 100).replace(/\.00$/, "");
-const shortHours = (minutes) => `${Math.round((minutes / 60) * 100) / 100} h`;
 
 // A button for one shift. It opens the form, where it can also be deleted.
 function shiftButton(shift, className) {
@@ -110,13 +109,20 @@ function weekBlock({ shift, start, end, lane, lanes }, from, isNew) {
 }
 
 function laterRow(shift) {
-  const { date, rosteredStart: start, rosteredEnd: end } = shift;
+  const { date } = shift;
   const row = shiftButton(shift, "later-row");
   const tile = element("span", "", "date-tile");
   tile.append(
     element("span", formatDay(date, { weekday: "short" })),
     element("span", String(Number(date.slice(8))), "day-number")
   );
+  row.append(tile, ...shiftDetails(shift));
+  return row;
+}
+
+// Name and time on the left, pay and hours on the right.
+function shiftDetails(shift) {
+  const { rosteredStart: start, rosteredEnd: end } = shift;
   const middle = element("span", "", "stack");
   middle.append(
     element("strong", placeName(shift)),
@@ -127,23 +133,30 @@ function laterRow(shift) {
     element("strong", shortMoney(payCents(shift))),
     element("span", shortHours(countedMinutes(shift)), "muted")
   );
-  row.append(tile, middle, amounts);
-  return row;
+  return [middle, amounts];
 }
 
 // Says what was saved, because it may be in a week that is not on this screen.
 function tellSaved(text, shifts = []) {
-  if (topScreen() !== "home-screen") return; // other screens show the change
-  const monday = mondayOf(todayText());
-  const isElsewhere = shifts.some(({ date }) => mondayOf(date) !== monday);
-  byId("saved-note").textContent = text + (isElsewhere ? " Other weeks are in All shifts." : "");
+  if (topScreen() === "paste-screen") byId("paste-note").textContent = text;
+  if (topScreen() === "home-screen") {
+    const monday = mondayOf(todayText());
+    const isElsewhere = shifts.some(({ date }) => mondayOf(date) !== monday);
+    byId("saved-note").textContent = text + (isElsewhere ? " To see it, open the whole month." : "");
+  }
+  if (isMonthOpen()) {
+    const moved = shifts.find(({ date }) => date !== calendar.day);
+    byId("month-note").textContent = moved
+      ? text.replace(/\.$/, ` on ${formatShortDate(moved.date).replace(",", "")}.`)
+      : text;
+  }
 }
 
 byId("open-workplaces").addEventListener("click", () => openScreen("workplaces-screen"));
-byId("open-shifts").addEventListener("click", () => openScreen("shifts-screen"));
 
 // The first time, the user adds a workplace and goes straight on to pasting.
-byId("add-shifts").addEventListener("click", () => {
+function addShifts() {
   if (data.workplaces.length > 0) openPasteForm();
   else openWorkplaceForm(null, (id) => openPasteForm(replaceScreen, id));
-});
+}
+byId("add-shifts").addEventListener("click", addShifts);

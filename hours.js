@@ -42,6 +42,10 @@ function formatHours(minutes) {
   return `${hours} ${hours === 1 ? "hour" : "hours"}`;
 }
 
+// 270 -> "4.5 h"
+const shortHours = (minutes) => `${Math.round((minutes / 60) * 100) / 100} h`;
+const countShifts = (count) => `${count} ${count === 1 ? "shift" : "shifts"}`;
+
 // ---------- Time choices ----------
 
 // All whole hours, so any hour is one choice away. Other times that must be
