@@ -49,7 +49,8 @@
   show the year.
 
 - Home shows, from top to bottom: next shift, this week in seven columns,
-  pay and hours, "See the whole month", and later this week.
+  pay and hours, "See the whole month", later this week, and the work
+  hour limit.
 - The whole month has a Month / List switch. Month opens first. Saving,
   deleting and going back keep the same month and day.
 - Month counts a shift on its start date. List groups whole weeks, so its
@@ -65,7 +66,8 @@
 - Dark only. All colours are at the top of style.css. Text contrast at
   least 4.5 to 1, input borders 3 to 1, buttons at least 44px.
 - One off-white main button per screen. Other colours only mean a
-  workplace, always with its name. Errors are red.
+  workplace, always with its name. Errors and being over the
+  work hour limit are red, always with text.
 - Fonts are in the repo. The app makes no requests to other sites.
 - The phone's back button goes back one screen (see screens.js). A form
   with unsaved changes asks first. Saving returns to the screen the user
@@ -75,23 +77,29 @@
 - Based on rostered hours. Tell the user so.
 - Neutral by default: no limit and no warning. Do not hard-code 48 or
   mention students in the main screens.
-- In profile setup, ask: "Do you have a work hour limit, for example
-  from a visa?" Default: No. The user can skip it and edit it later in
-  Settings.
-- If Yes, the user types the maximum hours per 2 weeks. Do not pre-fill
+- A "Work hour limit" row on home opens its own screen. Off by default.
+- The user types the maximum hours per 2 weeks. Do not pre-fill
   a number.
 - Optional: one or more date ranges when the limit applies. If empty, it
   applies whenever the limit is on.
 - The user can turn the limit off and on at any time, with or without
   dates. Off always wins over the dates. Keep the saved hours and dates.
-- When a limit is saved but off, show a small "Work hour limit is off"
-  note on the dashboard with a link to Settings.
+- When a limit is saved but off, the row on home says "Work hour limit is
+  off". If it was never set up, home only shows the row.
 - When it is on, check every 14-day period starting on a Monday that
   overlaps an active date range. Warn if it goes over the user's limit.
 - If a period is only partly inside a date range, count all its hours
   and say "partly in your limit dates, please check".
 - Show whether the total is "worked" or "includes planned shifts".
-- Say it is a guide only, and users should check their own visa rules.
+- Periods overlap, because one starts every Monday. Exactly at the limit
+  is not over. Compare minutes, not rounded hours.
+- Home shows the fullest period that includes this week. If a period that
+  is not finished is over the limit, that comes first, at the top of home.
+- Before saving (paste and type), show the periods that the change puts
+  over the limit or more over. The button says "anyway". Never block.
+- Always show "Rostered hours only. Actual hours can be higher." with it.
+- If all limit dates ended or the next ones start later, home says so.
+- Say it is a guide only, and users should check their own rules.
 
 ## Not in level 1
 Actual times, login, server, AI, calendar sync, evening rates,

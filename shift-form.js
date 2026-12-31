@@ -108,6 +108,8 @@ function showShiftPay() {
   const shift = shiftErrors().length === 0 ? shiftFromForm() : null;
   byId("shift-hours").textContent = shift ? formatHours(countedMinutes(shift)) : "";
   byId("shift-pay").textContent = shift ? formatMoney(payCents(shift) / 100) : "\u2013";
+  const isOver = showLimitWarning("shift-limit", shift ? addOrReplace(data.shifts, shift) : data.shifts);
+  byId("shift-save").textContent = isOver ? "Save anyway" : "Save shift";
 }
 shiftForm.addEventListener("input", showShiftPay);
 

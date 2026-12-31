@@ -8,7 +8,7 @@ const backupKey = (version) => `shift-tracker-backup-v${version}`;
 
 // ---------- Saved data ----------
 
-const emptyData = () => ({ version: DATA_VERSION, workplaces: [], shifts: [] });
+const emptyData = () => ({ version: DATA_VERSION, workplaces: [], shifts: [], limit: null });
 let data = emptyData();
 let canSave = true;
 
@@ -113,6 +113,7 @@ function render() {
   renderHome(groups);
   renderShifts(groups);
   renderMonth();
+  renderLimit();
   renderWorkplaces();
   shownState = currentState();
 }
@@ -316,7 +317,7 @@ function setUpErrors(form, findErrors) {
 // What is in the form now, to see if the user changed something.
 function formValues(form) {
   const fields = [...form.elements].filter((field) => field.name);
-  return JSON.stringify(fields.map((field) => (field.type === "radio" ? field.checked : readField(field))));
+  return JSON.stringify(fields.map((field) => (/radio|checkbox/.test(field.type) ? field.checked : readField(field))));
 }
 
 // Opens a filled-in form. Going back asks first if the values changed.
