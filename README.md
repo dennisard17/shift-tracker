@@ -25,6 +25,14 @@ Data is saved only in the browser you use. Pasted roster messages are not saved.
 ## Fonts
 Inter and Space Grotesk are in the `fonts` folder with their licences (SIL Open Font License 1.1). The app makes no requests to other sites.
 
+## Signing in (not ready yet)
+Signing in works only on your own computer for now, and it does not sync shifts yet. The live app does not have it.
+1. Copy `config.example.js` to `config.local.js` and fill in your own Supabase project address and publishable key. Never use a secret key.
+2. Run `python3 -m http.server 8000 --bind 127.0.0.1` in the repo folder.
+3. Open http://127.0.0.1:8000.
+
+Then the app contacts your Supabase project, only for signing in. `lib/supabase.js` is supabase-js 2.121.0 (MIT License).
+
 ## Known limitations
 - Pasted rosters are read with fixed rules, so some message formats are not found. Always check the review.
 - Evening rates, allowances and public holidays are not included in the estimated pay.

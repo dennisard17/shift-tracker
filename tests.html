@@ -10,21 +10,33 @@
   </style>
 </head>
 <body>
-  <h1>Tests for hours.js, week.js, month.js, limit.js, overlap.js, earnings.js, roster.js and install.js</h1>
+  <h1>Tests for hours.js, week.js, month.js, limit.js, overlap.js, earnings.js, roster.js, install.js and sign-in.js</h1>
   <p id="summary"></p>
   <ol id="results"></ol>
 
-  <script src="hours.js?v=26"></script>
-  <script src="week.js?v=26"></script>
-  <script src="month.js?v=26"></script>
-  <script src="limit.js?v=26"></script>
-  <script src="overlap.js?v=26"></script>
-  <script src="earnings.js?v=26"></script>
-  <script src="roster.js?v=26"></script>
-  <script src="install.js?v=26"></script>
+  <script src="hours.js?v=27"></script>
+  <script src="week.js?v=27"></script>
+  <script src="month.js?v=27"></script>
+  <script src="limit.js?v=27"></script>
+  <script src="overlap.js?v=27"></script>
+  <script src="earnings.js?v=27"></script>
+  <script src="roster.js?v=27"></script>
+  <script src="install.js?v=27"></script>
+  <script src="sign-in.js?v=27"></script>
   <script>
     let failed = 0;
     let total = 0;
+
+    // The app may be open on this address with a real login and real shifts. These
+    // tests only use fake storage. The last check compares, without showing it.
+    const savedHere = () => {
+      try {
+        return JSON.stringify(Object.entries(localStorage).sort());
+      } catch {
+        return "blocked";
+      }
+    };
+    const savedBefore = savedHere();
 
     function check(name, actual, expected) {
       const passed = JSON.stringify(actual) === JSON.stringify(expected);
@@ -878,12 +890,140 @@
       return "";
     }
 
-    checkVersions()
+    // Signing in, with a fake Supabase. Nothing is sent. Made-up emails only.
+    async function checkSignIn() {
+      const A = "a@example.com", B = "b@example.com";
+      const START = Date.parse("2027-01-22T12:00Z");
+      // answer is what the fake Supabase says next: an error, or null if all is fine.
+      const setUp = (saved = {}, clock = START) => {
+        const notes = { "shift-tracker": "shifts", ...saved };
+        const fake = { notes, calls: [], answer: null, time: clock, isDown: false };
+        const request = (name) => async (...values) => {
+          fake.calls.push([name, ...values]);
+          return { data: {}, error: fake.answer };
+        };
+        const auth = {
+          signInWithOtp: request("send"), verifyOtp: request("check"), admin: { signOut: request("signOut") },
+        };
+        fake.signIn = createSignIn({
+          getAuth: async () => {
+            if (fake.isDown) throw new Error("The library did not load");
+            return auth;
+          },
+          storage: {
+            getItem: (key) => notes[key] ?? null,
+            setItem: (key, value) => { notes[key] = value; },
+            removeItem: (key) => { delete notes[key]; },
+          },
+          now: () => fake.time,
+        });
+        return fake;
+      };
+      const noAnswer = { name: "AuthRetryableFetchError", status: 0 };
+      const login = JSON.stringify({ access_token: "made-up", user: { email: A } });
+
+      check("Sign-in only on this computer", ["localhost", "127.0.0.1", "dennisard17.github.io", "localhost.example.com", "192.168.1.5", ""].map(isLocalAddress),
+        [true, true, false, false, false, false]);
+      const url = "https://example-project.supabase.co";
+      check("Config: spaces and a longer address are fine", readConfig({ url: ` ${url}/rest/v1/ `, key: " sb_publishable_example " }), { url, key: "sb_publishable_example" });
+      check("Config: empty, a secret key or an unsafe address is not used",
+        [undefined, { url: "", key: "" }, { url, key: "sb_secret_example" }, { url, key: "eyJexample" }, { url: "http://example.com", key: "sb_publishable_example" }].map(readConfig),
+        [null, null, null, null, null]);
+
+      check("Code: spaces and other text are left out", ["123456", "123 456", " 12-34-56 ", "Your code is 123456.", "1234567", "12a"].map(readCode),
+        ["123456", "123456", "123456", "123456", "123456", "12"]);
+      check("Emails", ["a@example.com", "a@example", "a b@example.com", "@example.com", ""].map(isEmail), [true, false, false, false, false]);
+      check("Countdown from 60, and a clock that was set back", [0, 500, 18000, 59999, 60000, -5000].map((age) => secondsToWait(START, START + age)), [60, 60, 42, 1, 0, 0]);
+
+      const sendErrors = [noAnswer, { status: 429 }, { status: 500, code: "unexpected_failure" }, { status: 400, code: "email_address_not_authorized" }, { status: 400, code: "email_address_invalid" }, { status: 401, message: "Invalid API key" }];
+      check("Messages when sending", sendErrors.map((error) => errorText(error, "send")),
+        ["noInternet", "tooMany", "notSent", "notSent", "badEmail", "other"].map((name) => SIGN_IN_TEXT[name]));
+      const checkErrors = [noAnswer, { status: 429 }, { status: 403, code: "otp_expired" }, { status: 500 }, { status: 401, message: "Invalid API key" }];
+      check("Messages when checking a code", checkErrors.map((error) => errorText(error, "check")),
+        ["noInternet", "tooMany", "wrongCode", "other", "other"].map((name) => SIGN_IN_TEXT[name]));
+
+      { // Sending
+        const fake = setUp();
+        check("A wrong email is not sent", [await fake.signIn.send("nobody"), fake.calls.length], [{ error: SIGN_IN_TEXT.badEmail }, 0]);
+        const both = await Promise.all([fake.signIn.send(" A@Example.com "), fake.signIn.send(A)]);
+        check("Two taps send one email", [both, fake.calls], [[{ email: A }, null], [["send", { email: A }]]]);
+        fake.time += 18000;
+        fake.signIn.stopWaiting();
+        check("The same email within 60 seconds: nothing sent, no error, countdown goes on",
+          [await fake.signIn.send(A), fake.calls.length, fake.signIn.secondsLeft(A), fake.signIn.waitingFor()], [{ email: A }, 1, 42, A]);
+        await fake.signIn.send(B);
+        await fake.signIn.send(A);
+        check("Another email is sent right away, going back to the first is not", fake.calls.length, 2);
+        fake.time += 42000;
+        await fake.signIn.send(A);
+        check("After 60 seconds a new code is sent", [fake.calls.length, fake.signIn.secondsLeft(A)], [3, 60]);
+      }
+      {
+        const fake = setUp();
+        fake.answer = { status: 500 };
+        const failed = await fake.signIn.send(A);
+        fake.answer = null;
+        check("A failed email can be sent again right away", [failed, fake.signIn.waitingFor(), await fake.signIn.send(A)],
+          [{ error: SIGN_IN_TEXT.notSent }, null, { email: A }]);
+        fake.isDown = true;
+        check("Without the library there is a clear message", await fake.signIn.send(B), { error: SIGN_IN_TEXT.other });
+      }
+      { // The app was closed while reading the email
+        const fake = setUp();
+        await fake.signIn.send(A);
+        const after = (time) => setUp(fake.notes, START + time);
+        const soon = after(20000);
+        check("After a restart: same email, and the countdown goes on", [soon.signIn.waitingFor(), soon.signIn.secondsLeft(A)], [A, 40]);
+        check("Code screen for at most 1 hour", [after(3599999), after(3600000)].map(({ signIn, notes }) => [signIn.waitingFor(), "shift-tracker-sign-in" in notes]),
+          [[A, true], [null, false]]);
+        check("Saved text that cannot be read is no problem", ["{", "null", "[]", '{"email":5,"sentAt":1}'].map((text) => setUp({ "shift-tracker-sign-in": text, "shift-tracker-login": text }).signIn).map((signIn) => [signIn.waitingFor(), signIn.email()]),
+          [[null, null], [null, null], [null, null], [null, null]]);
+      }
+      { // The code
+        const fake = setUp();
+        await fake.signIn.send(A);
+        fake.answer = { status: 403, code: "otp_expired" };
+        check("A wrong code keeps the code screen", [await fake.signIn.check(A, "111111"), fake.signIn.waitingFor()], [{ error: SIGN_IN_TEXT.wrongCode }, A]);
+        fake.answer = null;
+        check("The right code", [await fake.signIn.check(A, "123456"), fake.signIn.waitingFor(), fake.calls.at(-1)],
+          [{}, null, ["check", { email: A, token: "123456", type: "email" }]]);
+      }
+      { // Signed in
+        const fake = setUp({ "shift-tracker-login": login });
+        fake.isDown = true;
+        check("Signed in is known without the library", [fake.signIn.email(), fake.calls], [A, []]);
+        await fake.signIn.signOut();
+        check("Signing out works without internet and keeps the shifts", [fake.signIn.email(), fake.notes], [null, { "shift-tracker": "shifts" }]);
+        const online = setUp({ "shift-tracker-login": login });
+        await online.signIn.signOut();
+        check("Signing out is only for this device", online.calls, [["signOut", "made-up", "local"]]);
+      }
+      { // Renewing the login
+        const renew = `${url}/auth/v1/token?grant_type=refresh_token`;
+        const ask = async (address, status, type = "application/json") => {
+          const answer = { status, headers: new Headers({ "content-type": type }) };
+          try {
+            return (await carefulFetch(async () => answer)(address, {})).status;
+          } catch {
+            return "no answer";
+          }
+        };
+        check("Trouble at Supabase or public Wi-Fi does not sign the user out",
+          [await ask(renew, 500), await ask(renew, 429), await ask(renew, 200, "text/html"), await ask(renew, 200), await ask(renew, 400)],
+          ["no answer", "no answer", "no answer", 200, 400]);
+        check("Other answers are passed on", await ask(`${url}/auth/v1/otp`, 500), 500);
+      }
+    }
+
+    checkSignIn()
+      .catch((error) => check("The sign-in tests can run", String(error), ""))
+      .then(checkVersions)
       .catch((error) => {
         check("The file versions can be checked", String(error), "");
         return "";
       })
       .then((note) => {
+        check("These tests changed nothing that is saved on this address", savedHere() === savedBefore, true);
         document.getElementById("summary").textContent = `${total - failed} of ${total} tests passed${note}`;
       });
   </script>
