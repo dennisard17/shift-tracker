@@ -10,19 +10,21 @@
   </style>
 </head>
 <body>
-  <h1>Tests for hours.js, week.js, month.js, limit.js, overlap.js, earnings.js, roster.js, install.js and sign-in.js</h1>
+  <h1>Tests for hours.js, week.js, month.js, limit.js, overlap.js, earnings.js, roster.js, install.js, sign-in.js and sync.js</h1>
   <p id="summary"></p>
   <ol id="results"></ol>
 
-  <script src="hours.js?v=27"></script>
-  <script src="week.js?v=27"></script>
-  <script src="month.js?v=27"></script>
-  <script src="limit.js?v=27"></script>
-  <script src="overlap.js?v=27"></script>
-  <script src="earnings.js?v=27"></script>
-  <script src="roster.js?v=27"></script>
-  <script src="install.js?v=27"></script>
-  <script src="sign-in.js?v=27"></script>
+  <script src="hours.js?v=28"></script>
+  <script src="week.js?v=28"></script>
+  <script src="month.js?v=28"></script>
+  <script src="limit.js?v=28"></script>
+  <script src="overlap.js?v=28"></script>
+  <script src="earnings.js?v=28"></script>
+  <script src="roster.js?v=28"></script>
+  <script src="install.js?v=28"></script>
+  <script src="sign-in.js?v=28"></script>
+  <script src="sync.js?v=28"></script>
+  <script src="sync-tests.js?v=28"></script>
   <script>
     let failed = 0;
     let total = 0;
@@ -1017,6 +1019,8 @@
 
     checkSignIn()
       .catch((error) => check("The sign-in tests can run", String(error), ""))
+      .then(() => checkSync(check))
+      .catch((error) => check("The sync tests can run", String(error.stack), ""))
       .then(checkVersions)
       .catch((error) => {
         check("The file versions can be checked", String(error), "");

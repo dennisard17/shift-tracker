@@ -34,18 +34,28 @@ function loadData() {
   }
 }
 
+// sync-screen.js changes these. Without it the app saves only on this device.
+const saveHooks = {
+  before: (old, changed) => changed, // returns what to save
+  after: () => {},
+  elsewhere: () => location.reload(), // another tab saved
+};
+
 // Saves first and only then updates the page. Returns false if saving failed.
 function saveData(newData) {
   if (!canSave) return false;
+  let saved;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(newData));
+    saved = saveHooks.before(data, newData);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
   } catch {
     showStorageError("Your change was not saved. This browser is blocking storage or it is full.");
     return false;
   }
-  data = newData;
+  data = saved;
   byId("storage-error").hidden = true;
   render();
+  saveHooks.after();
   return true;
 }
 

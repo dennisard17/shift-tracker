@@ -110,7 +110,7 @@
   workplace, always with its name. Errors and being over the
   work hour limit are red, always with text.
 - Fonts are in the repo. The app makes no requests to other sites, except to
-  Supabase for signing in.
+  Supabase for signing in and syncing.
 - The phone's back button goes back one screen (see screens.js). A form
   with unsaved changes asks first. Saving returns to the screen the user
   came from.
@@ -210,39 +210,65 @@ allowances, public holiday rates, tax.
   and style.css ends it within 3 seconds if splash.js fails.
 - Every copy of the logo needs its own mask id.
 
-# Signing in (localhost only until syncing works)
+# Signing in (localhost only for now)
 - Optional. A 6-digit code by email through Supabase, no password. A new email
-  makes a new account. It does not save or send any shifts yet.
+  makes a new account. Without signing in the app works as before.
 - Only on localhost and 127.0.0.1 (isLocalAddress in install.js). The live site
   shows no buttons and loads no extra files.
 - The project address and the publishable key are in config.local.js, which is
   in .gitignore. Never use a secret key. Without this file there is no sign-in.
-- The app contacts only Supabase, and only for signing in, renewing the login
-  and signing out.
+- The app contacts only Supabase, and only for signing in, renewing the login,
+  signing out and syncing.
 - supabase-js 2.121.0 is in lib/ with its license. No CDN. It loads only when
   the user opens sign-in or is signed in. Never edit it, only replace it with
   another fixed version.
 - Home never waits for the library or the internet. If Supabase cannot be
   reached, the user stays signed in and home shows no error.
-- The login has its own key, shift-tracker-login. Signing in or out never
-  touches the shifts. shift-tracker-sign-in remembers an open code screen, for
-  at most 1 hour.
+- The login has its own key, shift-tracker-login. shift-tracker-sign-in
+  remembers an open code screen, for at most 1 hour.
+- Signing out first sends what waits, then asks, then removes the shifts, the
+  old backups and the copy from this device. They stay online. If the login
+  ends by itself, the shifts stay on the device.
 - One code per 60 seconds. The same email again within that time goes back to
   the code screen without sending.
 - Never log an email, code or session, and never show raw error text.
 - tests.html uses a fake Supabase and fake storage. It never sends an email and
   never touches a real login or real shifts.
-- Before this goes live: syncing, deleting your account and data, and a privacy
-  page.
+- Before this goes live: deleting your account and data, and a privacy page.
 
-# Database (not used by the app yet)
+# Syncing (localhost only for now)
+- The rules are in sync.js and know nothing about the page. sync-screen.js
+  connects them to the page. Test rules in sync-tests.js with fake devices.
+- No shift may ever get lost. Only a deleted_at online removes an item from a
+  device, never a missing row or an empty, partial or broken answer.
+- The app saves on the device first and never waits for the internet. Every save
+  goes through saveData, which also notes what is not online yet.
+- The notes are in data.sync, saved together with the shifts in one go. A
+  change waits until it is read back from the database.
+- The last change the user made wins, by changed_at, also for deleting. The
+  database ignores older changes and replaces a future time with its own.
+- Order: read everything new, combine, send workplaces before shifts, read again.
+- Workplaces with the same name become one, and so do shifts with the same
+  workplace, date and times. The smallest id is kept, so every device picks the
+  same one. Only items that are proven online and not deleted are compared.
+- Data belongs to one account (data.sync.userId) and never goes to another.
+- Before the first sync the app keeps a copy in shift-tracker-before-sync. If
+  that fails, it does not sync.
+- New data never changes an open form or moves the screen.
+- After changing sync.js, also run many other seeds of findRandomProblem in the
+  console of tests.html, not only the 150 in the tests.
+
+# Database
 - For optional accounts, with Supabase. Nobody may see another user's data.
 - Changes only through a new file in supabase/migrations. Never edit an old
   one.
 - Every new table needs Row Level Security, rights, policies, and tests in
   supabase/tests. GitHub runs the tests on every PR.
 - The app never really deletes a row, it sets deleted_at. The database sets
-  updated_at.
+  updated_at, when a change arrived. The app sets changed_at, when the user made
+  it.
+- supabase/tests/sync_check.cjs runs the real requests of the app on GitHub,
+  against a Supabase that exists only during that run.
 - The repo is public: no keys, passwords or project address.
 
 # Limits

@@ -17,6 +17,7 @@ const SIGN_IN_TEXT = {
   notSent: "We could not send the email. Try again later.",
   wrongCode: "That code did not work. Use the newest email, or send a new code.",
   other: "Something went wrong. Try again.",
+  otherAccount: "This device still has shifts from another account. Sign in with that account first.",
 };
 
 // What config.local.js says, or null if it cannot be used. A secret key must
@@ -111,6 +112,7 @@ function createSignIn({ getAuth, storage, now = Date.now }) {
   return {
     // Reads only what is saved, so it needs no library and no internet.
     email: () => readSaved(LOGIN_KEY)?.user?.email ?? null,
+    userId: () => readSaved(LOGIN_KEY)?.user?.id ?? null,
 
     // The email of an open code screen, for at most 1 hour. Otherwise null.
     waitingFor() {
@@ -149,7 +151,7 @@ function createSignIn({ getAuth, storage, now = Date.now }) {
     },
 
     // Only on this device, and it works without internet. Supabase hears about it
-    // if it can. Touches nothing but the login.
+    // if it can. Touches nothing but the login. The shifts are for sync-screen.js.
     async signOut() {
       const token = readSaved(LOGIN_KEY)?.access_token;
       remove(LOGIN_KEY);
