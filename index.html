@@ -26,7 +26,7 @@
       }
     } catch { /* no animation */ }
   </script>
-  <link rel="stylesheet" href="style.css?v=27">
+  <link rel="stylesheet" href="style.css?v=28">
 </head>
 <body>
   <div id="splash" aria-hidden="true"></div>
@@ -40,7 +40,7 @@
       </h1>
       <button type="button" id="open-settings" class="pill">Settings</button>
     </header>
-    <script src="splash.js?v=27" async></script>
+    <script src="splash.js?v=28" async></script>
 
     <div id="overlap-now"></div>
     <div id="limit-over"></div>
@@ -80,7 +80,7 @@
     <div id="limit-now"></div>
 
     <footer>
-      <p>Your data is saved only on this device.</p>
+      <p id="saved-where">Your data is saved only on this device.</p>
       <p>© 2026 ArdSolutions</p>
     </footer>
   </main>
@@ -189,7 +189,7 @@
       <div id="account-row" hidden>
         <p class="stack">
           <strong id="account-title"></strong>
-          <span id="account-hint" class="hint">Saved only on this device for now</span>
+          <span id="account-hint" class="hint"></span>
         </p>
         <button type="button" id="account-button"></button>
       </div>
@@ -429,7 +429,7 @@
   </main>
   <main id="signed-in-screen" class="screen" hidden>
     <h1 class="title" tabindex="-1">You are all set</h1>
-    <p class="soft">Open this link in the browser on your laptop, and sign in with the same email.</p>
+    <p class="soft">Sign in with the same email on your other devices to see your shifts.</p>
     <div class="card">
       <p id="live-address"></p>
       <div class="buttons"><button type="button" id="copy-address">Copy</button></div>
@@ -475,25 +475,25 @@
     </div>
   </dialog>
 
-  <script src="hours.js?v=27"></script>
-  <script src="week.js?v=27"></script>
-  <script src="month.js?v=27"></script>
-  <script src="limit.js?v=27"></script>
-  <script src="overlap.js?v=27"></script>
-  <script src="earnings.js?v=27"></script>
-  <script src="roster.js?v=27"></script>
-  <script src="install.js?v=27"></script>
-  <script src="screens.js?v=27"></script>
-  <script src="app.js?v=27"></script>
-  <script src="controls.js?v=27"></script>
-  <script src="shift-form.js?v=27"></script>
-  <script src="home.js?v=27"></script>
-  <script src="calendar.js?v=27"></script>
-  <script src="limit-screen.js?v=27"></script>
-  <script src="overlap-screen.js?v=27"></script>
-  <script src="earnings-screen.js?v=27"></script>
-  <script src="paste.js?v=27"></script>
-  <script src="install-screen.js?v=27"></script>
-  <script src="start.js?v=27"></script>
+  <script src="hours.js?v=28"></script>
+  <script src="week.js?v=28"></script>
+  <script src="month.js?v=28"></script>
+  <script src="limit.js?v=28"></script>
+  <script src="overlap.js?v=28"></script>
+  <script src="earnings.js?v=28"></script>
+  <script src="roster.js?v=28"></script>
+  <script src="install.js?v=28"></script>
+  <script src="screens.js?v=28"></script>
+  <script src="app.js?v=28"></script>
+  <script src="controls.js?v=28"></script>
+  <script src="shift-form.js?v=28"></script>
+  <script src="home.js?v=28"></script>
+  <script src="calendar.js?v=28"></script>
+  <script src="limit-screen.js?v=28"></script>
+  <script src="overlap-screen.js?v=28"></script>
+  <script src="earnings-screen.js?v=28"></script>
+  <script src="paste.js?v=28"></script>
+  <script src="install-screen.js?v=28"></script>
+  <script src="start.js?v=28"></script>
 </body>
 </html>

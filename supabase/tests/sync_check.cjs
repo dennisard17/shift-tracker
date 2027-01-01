@@ -1,0 +1,94 @@
+// Runs the real sync.js and supabase-js against a real Supabase that exists only
+// during this run on GitHub. tests.html tests the rules, this tests the requests.
+//   API_URL=… ANON_KEY=… node supabase/tests/sync_check.cjs
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const root = path.join(__dirname, "../..");
+const { createClient } = require(path.join(root, "lib/supabase.js"));
+vm.runInThisContext(`${fs.readFileSync(path.join(root, "sync.js"), "utf8")}
+  globalThis.rules = { startSync, recordChanges, syncOnce, createSyncApi, countWaiting };`);
+const { startSync, recordChanges, syncOnce, createSyncApi, countWaiting } = globalThis.rules;
+
+const { API_URL, ANON_KEY } = process.env;
+if (!/^http:\/\/(127\.0\.0\.1|localhost):/.test(API_URL ?? "")) throw new Error("Only for a local Supabase");
+
+async function signUp(name) {
+  const client = createClient(API_URL, ANON_KEY, { auth: { persistSession: false } });
+  const { data, error } = await client.auth.signUp({ email: `${name}@example.com`, password: "only-for-this-run" });
+  if (error) throw error;
+  return { client, userId: data.user.id };
+}
+
+function createDevice({ client, userId }, start) {
+  const device = {
+    data: startSync({ version: 5, workplaces: [], shifts: [], limit: null, ...start }, userId, Date.now()),
+    store: {
+      read: () => device.data,
+      update: (change) => (device.data = change(structuredClone(device.data))),
+    },
+    save(changes) {
+      device.data = recordChanges(device.data, device.data, { ...device.data, ...changes }, Date.now() + device.data.sync.offset);
+    },
+    sync: (options) => syncOnce({ api: createSyncApi(client, userId), store: device.store, userId, ...options }),
+  };
+  return device;
+}
+
+const workplace = {
+  id: "w1", name: "Example Cafe", colour: "coral", weekdayRate: 30.55, saturdayRate: null, sundayRate: null,
+  usualBreak: 30, usualTime: null,
+};
+const shifts = Array.from({ length: 1203 }, (_, i) => ({
+  id: `s${i}`, workplaceId: "w1", date: new Date(Date.UTC(2020, 0, 1 + i)).toISOString().slice(0, 10),
+  rosteredStart: "09:00", rosteredEnd: "15:00", breakMinutes: 30, rate: 30.55,
+}));
+const sorted = (list) => [...list].sort((a, b) => (a.id < b.id ? -1 : 1));
+
+async function main() {
+  const user = await signUp("one");
+  const phone = createDevice(user, { workplaces: [workplace], shifts, limit: { isOn: true, hours: 48, ranges: [] } });
+  const laptop = createDevice(user);
+
+  assert.deepEqual(await phone.sync(), { refused: 0 });
+  assert.equal(countWaiting(phone.data), 0);
+  await laptop.sync();
+  assert.deepEqual(sorted(laptop.data.shifts), sorted(phone.data.shifts));
+  assert.deepEqual(laptop.data.workplaces, phone.data.workplaces);
+  assert.deepEqual(laptop.data.limit, phone.data.limit);
+  console.log("ok: 1203 shifts, the workplace and the limit arrive");
+
+  const edit = (device, breakMinutes) => device.save({
+    shifts: device.data.shifts.map((shift) => (shift.id === "s1" ? { ...shift, breakMinutes } : shift)),
+  });
+  edit(phone, 10); // older, but sent later
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  edit(laptop, 20);
+  laptop.save({ shifts: laptop.data.shifts.filter(({ id }) => id !== "s2") });
+  await laptop.sync();
+  await phone.sync();
+  await laptop.sync({ isFull: true });
+  for (const device of [phone, laptop]) {
+    assert.equal(device.data.shifts.length, 1202);
+    assert.equal(device.data.shifts.find(({ id }) => id === "s1").breakMinutes, 20);
+    assert.equal(countWaiting(device.data), 0);
+  }
+  console.log("ok: edit and delete, the last change wins");
+
+  phone.save({ shifts: [...phone.data.shifts, { ...shifts[0], id: "bad", date: "2028-01-01", rate: -5 }] });
+  assert.deepEqual(await phone.sync(), { refused: 1 });
+  assert.equal(countWaiting(phone.data), 1);
+  console.log("ok: a refused shift stays on the device");
+
+  const other = createDevice(await signUp("two"));
+  await other.sync();
+  assert.equal(other.data.shifts.length + other.data.workplaces.length, 0);
+  console.log("ok: another account sees nothing");
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

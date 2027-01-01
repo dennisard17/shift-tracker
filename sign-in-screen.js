@@ -8,24 +8,25 @@ const LIVE_ADDRESS = "https://dennisard17.github.io/shift-tracker/";
 
 // Loads the library the first time it is needed. After a failure the next call
 // tries again.
-let loadingAuth = null;
-function getAuth() {
-  loadingAuth ??= loadAuth().catch((error) => {
-    loadingAuth = null;
+let loadingClient = null;
+function getClient() {
+  loadingClient ??= loadClient().catch((error) => {
+    loadingClient = null;
     throw error;
   });
-  return loadingAuth;
+  return loadingClient;
 }
+const getAuth = async () => (await getClient()).auth;
 
-async function loadAuth() {
+async function loadClient() {
   await loadFile(`lib/supabase.js?v=${appVersion}`);
   const { url, key } = readConfig(SUPABASE_CONFIG);
-  const { auth } = supabase.createClient(url, key, {
+  const client = supabase.createClient(url, key, {
     auth: { storageKey: LOGIN_KEY, detectSessionInUrl: false },
     global: { fetch: carefulFetch((...request) => fetch(...request)) },
   });
-  auth.onAuthStateChange(showAccount); // for example when the account was removed
-  return auth;
+  client.auth.onAuthStateChange(showAccount); // for example when the account was removed
+  return client;
 }
 
 const signIn = createSignIn({
@@ -44,7 +45,10 @@ function showAccount() {
   byId("sign-in-line").hidden = email !== null; // style.css also hides it below the install card
   byId("account-row").hidden = false;
   byId("account-title").textContent = email ? `Signed in as ${email}` : "Use on your laptop";
-  byId("account-hint").hidden = email !== null;
+  byId("account-hint").textContent = email ? syncText() : "Saved only on this device for now";
+  byId("saved-where").textContent = email && isAllOnline()
+    ? "Your data is saved on this device and online."
+    : "Your data is saved only on this device.";
   byId("account-button").textContent = email ? "Sign out" : "Sign in";
 }
 
@@ -56,14 +60,27 @@ function openSignIn() {
 }
 
 byId("sign-in-link").addEventListener("click", openSignIn);
-byId("account-button").addEventListener("click", () => {
+byId("account-button").addEventListener("click", async ({ currentTarget: button }) => {
   if (signIn.email() === null) {
     openSignIn();
     return;
   }
+  let isOnline = true;
+  if (canSave) { // data that cannot be read stays where it is
+    button.disabled = true;
+    const isSure = await askToSignOut();
+    button.disabled = false;
+    if (!isSure) {
+      button.focus();
+      return;
+    }
+    isOnline = isAllOnline();
+    removeFromDevice();
+  }
   signIn.signOut();
   showAccount();
-  byId("settings-note").textContent = "Signed out. Your shifts are still on this device.";
+  byId("settings-note").textContent = isOnline && canSave ? "Signed out. Your shifts are still online." : "Signed out.";
+  button.focus();
 });
 
 // ---------- Email ----------
@@ -167,6 +184,16 @@ async function checkCode(code) {
   const result = await signIn.check(email, code);
   input.readOnly = false;
   byId("code-again").disabled = false;
+  if (canSave && signIn.userId() !== null && isOfAnotherUser(syncStore.read(), signIn.userId())) {
+    signIn.signOut();
+    showAccount();
+    if (topScreen() !== "code-screen") return;
+    leaveTo(openScreens.length - 2);
+    showMessage("email", SIGN_IN_TEXT.otherAccount);
+    byId("email-input").focus();
+    return;
+  }
+  requestSync();
   showAccount();
   if (topScreen() !== "code-screen" || codeEmail !== email) return;
   if (result && !result.error) {
@@ -223,7 +250,7 @@ byId("copy-address").addEventListener("click", async () => {
 
 // ---------- Start ----------
 
-// Signing in or out in another tab. The shifts do not change, so no reload.
+// Signing in or out in another tab.
 window.addEventListener("storage", ({ key }) => {
   if (key === LOGIN_KEY) showAccount();
 });
@@ -231,7 +258,7 @@ window.addEventListener("storage", ({ key }) => {
 showAccount();
 if (signIn.email() !== null) {
   signIn.stopWaiting();
-  getAuth().catch(() => {}); // renews the login in the background, home never waits
+  requestSync(); // in the background, home never waits
 } else {
   // The phone may have closed the app while the user was reading the email.
   const email = signIn.waitingFor();
