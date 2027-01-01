@@ -1,0 +1,261 @@
+-- Can users only reach their own data? All users, workplaces and shifts here are
+-- made up. Everything is undone at the end.
+--
+-- Error codes: 42501 is "not allowed", 23503 is "points to a row that does not
+-- exist", 23514 is "value outside the limits".
+
+begin;
+create extension if not exists pgtap with schema extensions;
+select no_plan();
+
+-- ---------- Two users ----------
+
+-- Both have a workplace w1 and a shift s1, because the ids can be the same.
+-- Only B has workplace w2.
+insert into auth.users (id, email) values
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'a@example.com'),
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'b@example.com'),
+  ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'c@example.com');
+insert into public.workplaces (user_id, id, name, colour, weekday_rate) values
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'w1', 'Example Cafe', 'aqua', 30),
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'w1', 'Example Hotel', 'coral', 40),
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'w2', 'Example Bar', 'lime', 41);
+insert into public.shifts (user_id, id, workplace_id, date, rostered_start, rostered_end, break_minutes, rate) values
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 's1', 'w1', '2027-01-22', '08:00', '14:00', 30, 30),
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 's1', 'w1', '2027-01-23', '22:00', '06:00', 30, 40);
+insert into public.settings (user_id, limit_is_on, limit_hours) values
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', true, 48),
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', true, 60);
+
+-- A picture of all rows of B, to compare with at the end.
+create function pg_temp.rows_of_b() returns setof text language sql as $$
+  select 'workplace ' || to_jsonb(t)::text from public.workplaces t where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+  union all
+  select 'shift ' || to_jsonb(t)::text from public.shifts t where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+  union all
+  select 'settings ' || to_jsonb(t)::text from public.settings t where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+  order by 1
+$$;
+create temp table b_before as select pg_temp.rows_of_b() as line;
+select is((select count(*)::int from b_before), 4, 'B starts with 4 rows');
+
+-- ---------- Every table in the public schema ----------
+
+create function pg_temp.tables_without_rules() returns setof text language sql as $$
+  select relname::text from pg_class
+  where relnamespace = 'public'::regnamespace and relkind in ('r', 'p') and not relrowsecurity
+$$;
+create function pg_temp.rights(role text, actions text[]) returns setof text language sql as $$
+  select role || ' can ' || action || ' ' || relname
+  from pg_class, unnest(actions) action
+  where relnamespace = 'public'::regnamespace and relkind in ('r', 'p', 'v', 'm', 'f')
+    and has_table_privilege(role, oid, action)
+$$;
+
+select is_empty('select pg_temp.tables_without_rules()', 'Every table in public has Row Level Security');
+select is_empty(
+  $$select pg_temp.rights('anon', '{select,insert,update,delete,truncate,references,trigger}')$$,
+  'Someone who is not signed in has no rights on any table');
+select is_empty(
+  $$select pg_temp.rights('authenticated', '{delete,truncate,references,trigger}')$$,
+  'A signed-in user has no right to delete or empty any table');
+
+create table public.forgotten (id int);
+select results_eq('select pg_temp.tables_without_rules()', array['forgotten'], 'A new table without rules is found');
+drop table public.forgotten;
+
+-- ---------- A and A's own rows ----------
+
+set local role authenticated;
+set local request.jwt.claims to '{"sub": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "role": "authenticated"}';
+
+select results_eq('select name from public.workplaces', array['Example Cafe'], 'A reads only the workplace of A');
+select results_eq('select date::text from public.shifts', array['2027-01-22'], 'A reads only the shift of A');
+select results_eq('select limit_hours::int from public.settings', array[48], 'A reads only the settings of A');
+
+select lives_ok(
+  $$insert into public.workplaces
+      (user_id, id, name, colour, weekday_rate, saturday_rate, sunday_rate, usual_break, usual_time)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'w3', 'Example Kitchen', 'pink', 28.1234567, 33, 42, 30, 'evening')$$,
+  'A adds a workplace');
+select lives_ok(
+  $$insert into public.shifts
+      (user_id, id, workplace_id, date, rostered_start, rostered_end, actual_start, actual_end, break_minutes, rate)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 's2', 'w3', '2026-01-31', '18:00', '00:30', '18:05', '00:45', 15, 28.1234567)$$,
+  'A adds an older shift with actual times');
+select results_eq(
+  $$select actual_start, actual_end, rate from public.shifts where id = 's2'$$,
+  $$values ('18:05', '00:45', 28.1234567)$$,
+  'Actual times and all decimals are kept');
+select results_eq(
+  $$update public.workplaces set name = 'Example Cafe 2' where id = 'w1' returning name$$,
+  array['Example Cafe 2'], 'A changes a workplace');
+select results_eq(
+  $$update public.shifts set deleted_at = now() where id = 's1' returning deleted_at is not null$$,
+  array[true], 'A marks a shift as deleted');
+select results_eq(
+  $$update public.settings set limit_is_on = null, limit_hours = null returning limit_is_on$$,
+  array[null::boolean], 'A clears the limit');
+
+-- ---------- A and B's rows ----------
+
+select is_empty(
+  $$select id from public.workplaces where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+    union all select id from public.shifts where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+    union all select user_id::text from public.settings where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'$$,
+  'A cannot read any row of B');
+
+select throws_ok(
+  $$insert into public.workplaces (user_id, id, name, colour, weekday_rate)
+    values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'x', 'Example', 'aqua', 1)$$,
+  '42501', null, 'A cannot add a workplace to B');
+select throws_ok(
+  $$insert into public.shifts (user_id, id, workplace_id, date, rostered_start, rostered_end, break_minutes, rate)
+    values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'x', 'w1', '2027-01-22', '08:00', '14:00', 0, 1)$$,
+  '42501', null, 'A cannot add a shift to B');
+select throws_ok(
+  $$insert into public.settings (user_id) values ('cccccccc-cccc-4ccc-8ccc-cccccccccccc')$$,
+  '42501', null, 'A cannot add settings to a user who has none');
+
+select is_empty(
+  $$update public.workplaces set name = 'Taken' where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' returning id$$,
+  'A cannot change a workplace of B');
+select is_empty(
+  $$update public.shifts set rate = 0 where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' returning id$$,
+  'A cannot change a shift of B');
+select is_empty(
+  $$update public.settings set limit_hours = 1 where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' returning user_id$$,
+  'A cannot change the settings of B');
+
+-- Without a filter too: the update itself may only see the rows of A.
+select lives_ok($$update public.workplaces set colour = 'lilac'$$, 'A changes all workplaces A can see');
+select lives_ok($$update public.shifts set break_minutes = 5$$, 'A changes all shifts A can see');
+
+select is_empty(
+  $$update public.workplaces set user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' returning id$$,
+  'A cannot take over a workplace of B');
+select is_empty(
+  $$update public.shifts set user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', id = 'taken'
+    where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' returning id$$,
+  'A cannot take over a shift of B');
+select throws_ok(
+  $$insert into public.workplaces (user_id, id, name, colour, weekday_rate)
+    values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'w1', 'Taken', 'aqua', 1)
+    on conflict (user_id, id) do update set name = 'Taken'$$,
+  '42501', null, 'A cannot overwrite a workplace of B by adding it again');
+
+select throws_ok(
+  $$update public.workplaces set user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', id = 'moved' where id = 'w3'$$,
+  '42501', null, 'A cannot move a workplace to B');
+select throws_ok(
+  $$update public.shifts set user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', id = 'moved', workplace_id = 'w1' where id = 's1'$$,
+  '42501', null, 'A cannot move a shift to B');
+select throws_ok(
+  $$update public.settings set user_id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'$$,
+  '42501', null, 'A cannot move settings to another user');
+
+select throws_ok(
+  $$insert into public.shifts (user_id, id, workplace_id, date, rostered_start, rostered_end, break_minutes, rate)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 's3', 'w2', '2027-01-22', '08:00', '14:00', 0, 30)$$,
+  '23503', null, 'A new shift of A cannot point to a workplace of B');
+select throws_ok(
+  $$update public.shifts set workplace_id = 'w2' where id = 's1'$$,
+  '23503', null, 'A saved shift of A cannot point to a workplace of B');
+
+-- ---------- Deleting ----------
+
+select throws_ok('delete from public.workplaces', '42501', null, 'A cannot really delete a workplace');
+select throws_ok('delete from public.shifts', '42501', null, 'A cannot really delete a shift');
+select throws_ok('delete from public.settings', '42501', null, 'A cannot really delete settings');
+select throws_ok('truncate public.shifts', '42501', null, 'A cannot empty a table');
+
+-- ---------- updated_at ----------
+
+select results_eq(
+  $$insert into public.workplaces (user_id, id, name, colour, weekday_rate, updated_at)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'w4', 'Example', 'aqua', 30, '2001-01-01') returning updated_at = now()$$,
+  array[true], 'Workplaces: the app cannot set updated_at when adding');
+select results_eq(
+  $$update public.workplaces set updated_at = '2001-01-01' where id = 'w4' returning updated_at = now()$$,
+  array[true], 'Workplaces: the app cannot set updated_at when changing');
+select results_eq(
+  $$insert into public.shifts
+      (user_id, id, workplace_id, date, rostered_start, rostered_end, break_minutes, rate, updated_at)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 's4', 'w1', '2027-01-25', '08:00', '14:00', 0, 30, '2001-01-01')
+    returning updated_at = now()$$,
+  array[true], 'Shifts: the app cannot set updated_at when adding');
+select results_eq(
+  $$update public.shifts set updated_at = '2001-01-01' where id = 's4' returning updated_at = now()$$,
+  array[true], 'Shifts: the app cannot set updated_at when changing');
+select results_eq(
+  $$update public.settings set updated_at = '2001-01-01' returning updated_at = now()$$,
+  array[true], 'Settings: the app cannot set updated_at when changing');
+
+-- C has no settings yet.
+set local request.jwt.claims to '{"sub": "cccccccc-cccc-4ccc-8ccc-cccccccccccc", "role": "authenticated"}';
+select results_eq(
+  $$insert into public.settings (user_id, updated_at)
+    values ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', '2001-01-01') returning updated_at = now()$$,
+  array[true], 'Settings: the app cannot set updated_at when adding');
+
+-- An old time really changes: the same test without the trigger's help before it.
+reset role;
+alter table public.shifts disable trigger set_updated_at;
+update public.shifts set updated_at = '2001-01-01' where user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and id = 's4';
+alter table public.shifts enable trigger set_updated_at;
+set local role authenticated;
+set local request.jwt.claims to '{"sub": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "role": "authenticated"}';
+select results_eq(
+  $$update public.shifts set rate = 31 where id = 's4' returning updated_at = now()$$,
+  array[true], 'A change gives the row a new updated_at');
+
+-- ---------- Limits on values ----------
+
+select throws_ok($$update public.shifts set rostered_start = '24:00' where id = 's4'$$, '23514', null, '24:00 is not a time');
+select throws_ok($$update public.shifts set rostered_end = '8:00' where id = 's4'$$, '23514', null, '8:00 is not HH:MM');
+select throws_ok($$update public.shifts set break_minutes = -1 where id = 's4'$$, '23514', null, 'A break is not negative');
+select throws_ok($$update public.shifts set rate = -1 where id = 's4'$$, '23514', null, 'A rate is not negative');
+select throws_ok($$update public.shifts set rate = 'NaN' where id = 's4'$$, '23514', null, 'A rate is a number');
+select throws_ok($$update public.settings set limit_hours = -1$$, '23514', null, 'The limit is not negative');
+select throws_ok($$update public.settings set limit_ranges = '{}'$$, '23514', null, 'The limit dates are a list');
+select throws_ok($$update public.workplaces set name = repeat('x', 201)$$, '23514', null, 'A name has a maximum length');
+
+-- ---------- Not signed in ----------
+
+-- Signed in, but without a user id
+set local request.jwt.claims to '{"role": "authenticated"}';
+select is_empty(
+  'select user_id from public.workplaces union all select user_id from public.shifts union all select user_id from public.settings',
+  'Without a user id there is nothing to read');
+
+set local role anon;
+set local request.jwt.claims to '{"role": "anon"}';
+select throws_ok('select * from public.workplaces', '42501', null, 'Not signed in: no reading workplaces');
+select throws_ok('select * from public.shifts', '42501', null, 'Not signed in: no reading shifts');
+select throws_ok('select * from public.settings', '42501', null, 'Not signed in: no reading settings');
+select throws_ok(
+  $$insert into public.settings (user_id) values ('cccccccc-cccc-4ccc-8ccc-cccccccccccc')$$,
+  '42501', null, 'Not signed in: no adding');
+select throws_ok('update public.shifts set rate = 0', '42501', null, 'Not signed in: no changing');
+select throws_ok('delete from public.shifts', '42501', null, 'Not signed in: no deleting');
+
+-- ---------- Afterwards ----------
+
+reset role;
+select results_eq(
+  'select pg_temp.rows_of_b()', 'select line from b_before order by 1',
+  'All rows of B are exactly as before');
+
+delete from auth.users where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+select is_empty(
+  $$select user_id from public.workplaces where user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    union all select user_id from public.shifts where user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    union all select user_id from public.settings where user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'$$,
+  'Deleting user A removes all rows of A');
+select results_eq(
+  'select pg_temp.rows_of_b()', 'select line from b_before order by 1',
+  'Deleting user A leaves the rows of B');
+
+select * from finish();
+rollback;

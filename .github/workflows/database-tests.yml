@@ -1,0 +1,25 @@
+# Tests the access rules in a new, empty database that only exists during this
+# run. It uses no secrets and does not connect to a Supabase project.
+name: Database tests
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # Fixed versions. A tag can be moved to other code, a commit cannot.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: 3.8.0
+      - name: Start the database with all migrations
+        run: supabase db start
+      - name: Run the tests
+        run: supabase test db
