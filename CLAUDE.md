@@ -208,6 +208,16 @@ allowances, public holiday rates, tax.
   and style.css ends it within 3 seconds if splash.js fails.
 - Every copy of the logo needs its own mask id.
 
+# Database (not used by the app yet)
+- For optional accounts, with Supabase. Nobody may see another user's data.
+- Changes only through a new file in supabase/migrations. Never edit an old
+  one.
+- Every new table needs Row Level Security, rights, policies, and tests in
+  supabase/tests. GitHub runs the tests on every PR.
+- The app never really deletes a row, it sets deleted_at. The database sets
+  updated_at.
+- The repo is public: no keys, passwords or project address.
+
 # Limits
 - Never put real shifts, pay, employer names or personal data in the
   repo. Use made-up examples.
