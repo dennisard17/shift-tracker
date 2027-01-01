@@ -76,8 +76,8 @@ select results_eq('select limit_hours::int from public.settings', array[48], 'A 
 
 select lives_ok(
   $$insert into public.workplaces
-      (user_id, id, name, colour, weekday_rate, saturday_rate, sunday_rate, usual_break, usual_time)
-    values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'w3', 'Example Kitchen', 'pink', 28.1234567, 33, 42, 30, 'evening')$$,
+      (user_id, id, name, colour, weekday_rate, saturday_rate, sunday_rate, usual_break, usual_time, changed_at)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'w3', 'Example Kitchen', 'pink', 28.1234567, 33, 42, 30, 'evening', '2026-01-01')$$,
   'A adds a workplace');
 select lives_ok(
   $$insert into public.shifts

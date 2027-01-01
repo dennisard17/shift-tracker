@@ -7,8 +7,10 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const root = path.join(__dirname, "../..");
-const { createClient } = require(path.join(root, "lib/supabase.js"));
-vm.runInThisContext(`${fs.readFileSync(path.join(root, "sync.js"), "utf8")}
+const load = (file) => fs.readFileSync(path.join(root, file), "utf8");
+vm.runInThisContext(load("lib/supabase.js")); // makes the global supabase, as in a browser
+const { createClient } = globalThis.supabase;
+vm.runInThisContext(`${load("sync.js")}
   globalThis.rules = { startSync, recordChanges, syncOnce, createSyncApi, countWaiting };`);
 const { startSync, recordChanges, syncOnce, createSyncApi, countWaiting } = globalThis.rules;
 
