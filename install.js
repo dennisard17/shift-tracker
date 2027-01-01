@@ -1,5 +1,8 @@
-// Rules for installing and updating the app. Nothing here touches the page, so
+// Rules for where the app runs, installing and updating. Nothing here touches the page, so
 // tests.html can test it on its own.
+
+// Signing in works only here for now, see start.js.
+const isLocalAddress = (hostname) => hostname === "localhost" || hostname === "127.0.0.1";
 
 const CHECK_EVERY = 60 * 60 * 1000; // one hour
 

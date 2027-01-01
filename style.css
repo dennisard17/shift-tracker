@@ -671,6 +671,28 @@ ul.error { padding-left: 1.25rem; }
 #done-screen .title { font-size: 2.25rem; }
 #done-unsaved ul { margin: 0.5rem 0; }
 
+/* ---------- Signing in ---------- */
+
+#sign-in-line { margin-top: 0.5rem; }
+#install-card:not([hidden]) ~ #later #sign-in-line { display: none; } /* one question at a time */
+#account-row { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.625rem 0.875rem; border-radius: 1rem; background: var(--card); }
+#account-button { flex-shrink: 0; }
+:is(#email-screen, #code-screen, #signed-in-screen) p:empty { display: none; }
+#code-field { position: relative; }
+#code-boxes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.5rem; }
+#code-boxes span {
+  display: grid;
+  place-items: center;
+  height: 3.75rem;
+  border: 1.5px solid var(--border);
+  border-radius: 0.875rem;
+  background: var(--card);
+  font: 700 1.625rem var(--titles);
+}
+#code-field:focus-within .next { outline: 3px solid var(--text); outline-offset: 1px; }
+#code-field:has([aria-invalid="true"]) span { border: 2.5px solid var(--error); }
+#code-input { position: absolute; inset: 0; height: 100%; opacity: 0; cursor: text; } /* the boxes show what is in it */
+
 /* ---------- Dialogs ---------- */
 
 dialog {

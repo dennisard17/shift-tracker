@@ -59,7 +59,8 @@
   Home. Each tab remembers its position (see openTab in screens.js).
 - Home shows, from top to bottom: next shift, this week in seven columns,
   pay and hours, later this week, and the work hour limit.
-- "Settings" on home has Workplaces and Work hour limit.
+- "Settings" on home has Workplaces and Work hour limit, and on localhost the
+  account above them.
 - Calendar has a Month / List switch. Month opens first. Saving, deleting
   and going back keep the same month and day.
 - Month counts a shift on its start date. List groups whole weeks, so its
@@ -108,7 +109,8 @@
 - One off-white main button per screen. Other colours only mean a
   workplace, always with its name. Errors and being over the
   work hour limit are red, always with text.
-- Fonts are in the repo. The app makes no requests to other sites.
+- Fonts are in the repo. The app makes no requests to other sites, except to
+  Supabase for signing in.
 - The phone's back button goes back one screen (see screens.js). A form
   with unsaved changes asks first. Saving returns to the screen the user
   came from.
@@ -207,6 +209,31 @@ allowances, public holiday rates, tax.
 - About 1.4 seconds. The app loads underneath and never waits. A tap skips it,
   and style.css ends it within 3 seconds if splash.js fails.
 - Every copy of the logo needs its own mask id.
+
+# Signing in (localhost only until syncing works)
+- Optional. A 6-digit code by email through Supabase, no password. A new email
+  makes a new account. It does not save or send any shifts yet.
+- Only on localhost and 127.0.0.1 (isLocalAddress in install.js). The live site
+  shows no buttons and loads no extra files.
+- The project address and the publishable key are in config.local.js, which is
+  in .gitignore. Never use a secret key. Without this file there is no sign-in.
+- The app contacts only Supabase, and only for signing in, renewing the login
+  and signing out.
+- supabase-js 2.121.0 is in lib/ with its license. No CDN. It loads only when
+  the user opens sign-in or is signed in. Never edit it, only replace it with
+  another fixed version.
+- Home never waits for the library or the internet. If Supabase cannot be
+  reached, the user stays signed in and home shows no error.
+- The login has its own key, shift-tracker-login. Signing in or out never
+  touches the shifts. shift-tracker-sign-in remembers an open code screen, for
+  at most 1 hour.
+- One code per 60 seconds. The same email again within that time goes back to
+  the code screen without sending.
+- Never log an email, code or session, and never show raw error text.
+- tests.html uses a fake Supabase and fake storage. It never sends an email and
+  never touches a real login or real shifts.
+- Before this goes live: syncing, deleting your account and data, and a privacy
+  page.
 
 # Database (not used by the app yet)
 - For optional accounts, with Supabase. Nobody may see another user's data.
