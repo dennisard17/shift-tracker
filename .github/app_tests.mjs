@@ -65,6 +65,7 @@ async function startChrome(profile) {
   const chrome = spawn(CHROME, [
     "--headless=new", "--no-first-run", "--disable-gpu", "--window-size=1400,900",
     `--user-data-dir=${profile}`, "--remote-debugging-port=0",
+    "--hide-scrollbars", // on Linux they take 15px of the page, on a phone and a Mac they do not
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", // no internet
     ...(CI ? ["--no-sandbox"] : []), // GitHub's computer does not allow it, and we only open our own page
     "about:blank",
@@ -240,10 +241,18 @@ async function runSeeds(run) {
   const last = first + SEEDS - 1;
   console.log(`Random sync tests: seeds ${first} to ${last}`);
   const started = Date.now();
-  const problem = await within(SEEDS_MAX_SECONDS, run(`findRandomProblem(${first}, ${last})`),
-    `The random sync tests did not finish in ${SEEDS_MAX_SECONDS} seconds.`);
-  if (problem === null) console.log(`All ${SEEDS} seeds are fine, in ${Math.round((Date.now() - started) / 1000)} seconds.`);
-  else report(`Random sync test. ${problem}\nTo repeat it, open tests.html and run findRandomProblem(seed, seed) in the console.`);
+  // In small parts. In one long call Chrome cannot clean its memory, and the page crashes.
+  for (let seed = first; seed <= last; seed += 100) {
+    const end = Math.min(seed + 99, last);
+    const left = SEEDS_MAX_SECONDS - (Date.now() - started) / 1000;
+    const problem = await within(left, run(`findRandomProblem(${seed}, ${end})`),
+      `The random sync tests did not finish in ${SEEDS_MAX_SECONDS} seconds. They stopped between seed ${seed} and ${end}.`);
+    if (problem !== null) {
+      report(`Random sync test. ${problem}\nTo repeat it, open tests.html and run findRandomProblem(seed, seed) in the console.`);
+      return;
+    }
+  }
+  console.log(`All ${SEEDS} seeds are fine, in ${Math.round((Date.now() - started) / 1000)} seconds.`);
 }
 
 const profile = mkdtempSync(join(tmpdir(), "app-tests-"));
