@@ -355,6 +355,126 @@ select lives_ok(
   'A user name of 40 family emoji is fine');
 select results_eq('select char_length(name) from public.profiles', array[280], 'The 40 family emoji are all there');
 
+-- ---------- Emptying old deletions ----------
+
+-- As if these were deleted long ago. Only without the trigger can a test do that.
+reset role;
+alter table public.workplaces disable trigger set_updated_at;
+alter table public.shifts disable trigger set_updated_at;
+insert into public.workplaces (user_id, id, name, colour, weekday_rate, saturday_rate, usual_break, usual_time, changed_at, updated_at, deleted_at) values
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'old', 'Example Old', 'aqua', 30, 36, 30, 'day', '2026-02-01', now() - interval '81 days', now() - interval '81 days'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'used', 'Example Used', 'aqua', 30, 36, 30, 'day', '2026-02-01', now() - interval '81 days', now() - interval '81 days'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'recent', 'Example Recent', 'aqua', 30, 36, 30, 'day', '2026-02-01', now() - interval '79 days', now() - interval '79 days'),
+  ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'old', 'Example Old', 'aqua', 30, null, null, null, '2026-02-01', now() - interval '200 days', now() - interval '200 days');
+insert into public.shifts (user_id, id, workplace_id, date, rostered_start, rostered_end, actual_start, break_minutes, rate, changed_at, updated_at, deleted_at) values
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'old', 'old', '2026-09-01', '09:00', '15:00', '09:05', 30, 30, '2026-02-01', now() - interval '81 days', now() - interval '81 days'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'recent', 'old', '2026-09-02', '09:00', '15:00', null, 30, 30, '2026-02-01', now() - interval '79 days', now() - interval '79 days'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'active', 'used', '2026-09-03', '09:00', '15:00', null, 30, 30, '2026-02-01', now() - interval '300 days', null),
+  ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'old', 'old', '2026-09-01', '09:00', '15:00', null, 30, 30, '2026-02-01', now() - interval '200 days', now() - interval '200 days');
+
+-- Also the database itself refuses these, without the trigger.
+select throws_ok($$update public.shifts set date = null where id = 'active'$$, '23514', null, 'An active shift needs its date');
+select throws_ok($$update public.shifts set workplace_id = null, date = null, rostered_start = null, rostered_end = null, actual_start = null, actual_end = null, break_minutes = null, rate = null where id = 'active'$$, '23514', null, 'An active shift is never empty');
+select throws_ok($$update public.workplaces set name = null where id = 'w1'$$, '23514', null, 'An active workplace needs its name');
+select throws_ok($$update public.shifts set date = null where id = 'recent'$$, '23514', null, 'A marker is never half empty');
+alter table public.workplaces enable trigger set_updated_at;
+alter table public.shifts enable trigger set_updated_at;
+
+create temp table others_before as
+  select to_jsonb(t) as line from public.shifts t where (user_id, id) not in (('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'old'), ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'old'))
+  union all
+  select to_jsonb(t) from public.workplaces t where (user_id, id) not in (('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'old'), ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'old'));
+
+set local role authenticated;
+set local request.jwt.claims to '{"sub": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "role": "authenticated"}';
+select is(has_schema_privilege('private', 'usage') or has_schema_privilege('cron', 'usage'), false, 'A cannot reach the job or the schedule');
+select throws_ok('select private.empty_old_deletions()', '42501', null, 'A cannot run the job');
+select throws_ok('select * from private.deletion_status()', '42501', null, 'A cannot see how the job went');
+select throws_ok(
+  $$update public.shifts set workplace_id = null, date = null, rostered_start = null, rostered_end = null, actual_start = null, actual_end = null, break_minutes = null, rate = null where id = 'old'$$,
+  '23514', null, 'A cannot empty a row the way the job does');
+select throws_ok(
+  $$update public.shifts set changed_at = now(), workplace_id = null, date = null, rostered_start = null, rostered_end = null, actual_start = null, actual_end = null, break_minutes = null, rate = null where id = 'old'$$,
+  '23514', null, 'A cannot empty a row with a newer change either');
+select throws_ok(
+  $$insert into public.shifts (user_id, id, changed_at, deleted_at) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'empty', now(), now())$$,
+  '23514', null, 'A cannot add an empty row');
+set local role anon;
+select throws_ok('select private.empty_old_deletions()', '42501', null, 'Not signed in: no running the job');
+
+reset role;
+select is((select oldest_days from private.deletion_status()), 200, 'The status shows deleted content that is too old');
+select is(private.empty_old_deletions(), 4, 'The job empties what A and C deleted more than 80 days ago');
+select results_eq(
+  $$select jsonb_strip_nulls(to_jsonb(t)) from public.shifts t where id = 'old' and user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'$$,
+  $$select jsonb_build_object('user_id', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'id', 'old', 'changed_at', '2026-02-01'::timestamptz,
+    'updated_at', now() - interval '81 days', 'deleted_at', now() - interval '81 days')$$,
+  'Of the shift only the ids and the times are left, and the times are the same');
+select results_eq(
+  $$select jsonb_strip_nulls(to_jsonb(t)) from public.workplaces t where id = 'old' and user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'$$,
+  $$select jsonb_build_object('user_id', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'id', 'old', 'changed_at', '2026-02-01'::timestamptz,
+    'updated_at', now() - interval '81 days', 'deleted_at', now() - interval '81 days')$$,
+  'Of the workplace only the ids and the times are left, and the times are the same');
+select is_empty(
+  $$select line from others_before except (select to_jsonb(t) from public.shifts t union all select to_jsonb(t) from public.workplaces t)$$,
+  'Everything else is the same: active, deleted 79 days ago, and a workplace with an active shift');
+select is(private.empty_old_deletions(), 0, 'Running the job again does nothing');
+select is((select oldest_days from private.deletion_status()), 81, 'What is left is the workplace that is still needed');
+select results_eq(
+  $$select schedule, command from cron.job where jobname = 'empty-old-deletions' and active$$,
+  $$values ('17 16 * * *', 'select private.empty_old_deletions()')$$, 'The job runs every day');
+
+-- A device that was away
+set local role authenticated;
+set local request.jwt.claims to '{"sub": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "role": "authenticated"}';
+select lives_ok(
+  $$insert into public.shifts (user_id, id, workplace_id, date, rostered_start, rostered_end, actual_start, break_minutes, rate, changed_at, deleted_at)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'old', 'w1', '2026-09-01', '09:00', '15:00', '09:05', 30, 30, '2026-01-15', null)
+    on conflict (user_id, id) do update set workplace_id = excluded.workplace_id, date = excluded.date,
+      rostered_start = excluded.rostered_start, rostered_end = excluded.rostered_end, actual_start = excluded.actual_start,
+      break_minutes = excluded.break_minutes, rate = excluded.rate, changed_at = excluded.changed_at, deleted_at = excluded.deleted_at$$,
+  'An edit from before the deletion arrives late');
+select is((select deleted_at is not null and date is null from public.shifts where id = 'old'), true, 'It does not bring the shift back');
+select lives_ok(
+  $$insert into public.shifts (user_id, id, workplace_id, date, rostered_start, rostered_end, actual_start, break_minutes, rate, changed_at, deleted_at)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'old', 'w1', '2026-09-01', '09:00', '15:00', '09:05', 30, 30, '2026-03-01', now())
+    on conflict (user_id, id) do update set workplace_id = excluded.workplace_id, date = excluded.date,
+      rostered_start = excluded.rostered_start, rostered_end = excluded.rostered_end, actual_start = excluded.actual_start,
+      break_minutes = excluded.break_minutes, rate = excluded.rate, changed_at = excluded.changed_at, deleted_at = excluded.deleted_at$$,
+  'A deletion with the content arrives late');
+select results_eq(
+  $$select jsonb_strip_nulls(to_jsonb(t)) from public.shifts t where id = 'old'$$,
+  $$select jsonb_build_object('user_id', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'id', 'old', 'changed_at', '2026-03-01'::timestamptz,
+    'updated_at', now(), 'deleted_at', now() - interval '81 days')$$,
+  'The marker stays empty and keeps the time of the first deletion');
+select lives_ok(
+  $$insert into public.shifts (user_id, id, workplace_id, date, rostered_start, rostered_end, actual_start, break_minutes, rate, changed_at, deleted_at)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'recent', 'old', '2026-09-01', '09:00', '15:00', '09:05', 30, 30, '2026-03-01', now())
+    on conflict (user_id, id) do update set workplace_id = excluded.workplace_id, date = excluded.date,
+      rostered_start = excluded.rostered_start, rostered_end = excluded.rostered_end, actual_start = excluded.actual_start,
+      break_minutes = excluded.break_minutes, rate = excluded.rate, changed_at = excluded.changed_at, deleted_at = excluded.deleted_at$$,
+  'A shift is deleted on a second device');
+select is((select deleted_at from public.shifts where id = 'recent'), now() - interval '79 days', 'That does not start the 80 days again');
+select lives_ok(
+  $$insert into public.shifts (user_id, id, workplace_id, date, rostered_start, rostered_end, actual_start, break_minutes, rate, changed_at, deleted_at)
+    values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'old', 'w1', '2026-09-01', '09:00', '15:00', '09:05', 30, 31, '2026-04-01', null)
+    on conflict (user_id, id) do update set workplace_id = excluded.workplace_id, date = excluded.date,
+      rostered_start = excluded.rostered_start, rostered_end = excluded.rostered_end, actual_start = excluded.actual_start,
+      break_minutes = excluded.break_minutes, rate = excluded.rate, changed_at = excluded.changed_at, deleted_at = excluded.deleted_at$$,
+  'A newer edit arrives late');
+select results_eq(
+  $$select jsonb_strip_nulls(to_jsonb(t)) from public.shifts t where id = 'old'$$,
+  $$select jsonb_build_object('user_id', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'id', 'old', 'workplace_id', 'w1', 'date', '2026-09-01',
+    'rostered_start', '09:00', 'rostered_end', '15:00', 'actual_start', '09:05', 'break_minutes', 30, 'rate', 31,
+    'changed_at', '2026-04-01'::timestamptz, 'updated_at', now())$$,
+  'The shift is back with all its content');
+select throws_ok(
+  $$update public.workplaces set changed_at = '2026-04-01', deleted_at = null where id = 'old'$$,
+  '23514', null, 'A workplace does not come back without its content');
+select lives_ok(
+  $$update public.workplaces set changed_at = '2026-04-01', deleted_at = null, name = 'Example Back', colour = 'aqua', weekday_rate = 32 where id = 'old'$$,
+  'A workplace comes back with its content');
+
 -- ---------- Not signed in ----------
 
 -- Signed in, but without a user id

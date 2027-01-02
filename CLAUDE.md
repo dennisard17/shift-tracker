@@ -261,8 +261,10 @@ allowances, public holiday rates, tax.
 # Launch checks (before sign-in goes live)
 - "Write audit logs to the database" must be off in every Supabase project we
   use. Those logs contain emails and stay after an account is deleted.
-- Removing deleted rows after 90 days (issue 33) must work, because the Privacy
-  screen promises it.
+- An automatic check of the daily job that empties old deletions, with a warning
+  if it failed or did not run. The Privacy screen promises 90 days.
+- A paused Supabase project runs no jobs. Free projects pause after a week
+  without use, so check the plan of the live project.
 - Check the region and the backups of the live Supabase project. The Privacy
   screen says Sydney and "removed online at once". Update it if that is wrong.
 
@@ -298,6 +300,17 @@ allowances, public holiday rates, tax.
   connects them to the page. Test rules in sync-tests.js with fake devices.
 - No shift may ever get lost. Only a deleted_at online, or a clear yes that the
   account was deleted, removes an item from a device, never a missing row or an empty, partial or broken answer.
+- A row that is missing online is sent again, also after a very long absence.
+  Never add an exception based on how long a device was away.
+- 80 days after a deletion arrived, the database empties the row and keeps a
+  marker: the ids and the times. The app accepts empty content only together with
+  deleted_at, and never half of it. An active row without content is refused.
+- A marker never replaces what the device still knows about a former workplace.
+  Those go after 90 days, if no shift needs them.
+- The copy in shift-tracker-before-sync and the old backups go 30 days after the
+  first sync finished (data.sync.copiesSince), if every shift is proven online.
+  Never without an account. A new data version makes a new backup, so it must set
+  copiesSince to null.
 - The app saves on the device first and never waits for the internet. Every save
   goes through saveData, which also notes what is not online yet.
 - The notes are in data.sync, saved together with the shifts in one go. A
@@ -325,6 +338,14 @@ allowances, public holiday rates, tax.
   account removes rows. The database sets
   updated_at, when a change arrived. The app sets changed_at, when the user made
   it.
+- pg_cron runs private.empty_old_deletions() every day. To see how it went, run
+  this in the SQL Editor: select * from private.deletion_status();
+  oldest_days is normally at most 81.
+- The schema private is for what the app must never reach.
+- A new table with something a user can delete needs the same: a rule that active
+  rows have their content, and a place in the daily job.
+- A device must be able to read a new kind of row before the database makes one.
+  So the app goes first, then the migration.
 - supabase/tests/sync_check.cjs runs the real requests of the app on GitHub,
   against a Supabase that exists only during that run.
 - The repo is public: no keys, passwords or project address.

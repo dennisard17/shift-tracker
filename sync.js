@@ -8,11 +8,17 @@
 // - A mark goes away only when the change is read back from the database.
 // - An item leaves the device only if its online row has deleted_at. A missing row
 //   or a bad answer never removes anything.
+//
+// 80 days after a deletion the database empties the row. What is left is a marker:
+// the ids and the times. It still says "deleted", also to a device that was away.
 
 const COPY_KEY = "shift-tracker-before-sync"; // the data from before the first sync
 const ROWS_PER_REQUEST = 500;
 const READ_AGAIN = 5 * 60 * 1000; // rows can become visible a little late
 const MOST_ROUNDS = 6;
+const ONE_DAY = 24 * 60 * 60 * 1000;
+const KEEP_COPIES = 30 * ONE_DAY; // the copy and the old backups, see canRemoveCopies
+const KEEP_FORMER_PLACES = 90 * ONE_DAY;
 
 // Workplaces come first when sending, because a shift needs its workplace. They
 // come last when reading, so a new shift never arrives without its workplace.
@@ -37,6 +43,7 @@ const CHANGED = 3; // it is online, but with an older version
 // formerPlaces: deleted workplaces, for shifts that still point to them
 // hasNames: false if the database has no usable table for names, undefined before
 //   this was asked
+// copiesSince: when the first sync finished, null before that
 // offset: how much the clock of the database is ahead of this device
 const perTable = (value) => Object.fromEntries(SYNC_TABLES.map((table) => [table, value()]));
 const emptySync = (userId) => ({
@@ -46,6 +53,7 @@ const emptySync = (userId) => ({
   gone: perTable(() => ({})),
   cursors: perTable(() => null),
   formerPlaces: {},
+  copiesSince: null,
   offset: 0,
   isComplete: false, // true after everything was read once
 });
@@ -229,11 +237,15 @@ function fromRow(table, row) {
   return { isOn: row.limit_is_on, hours: row.limit_hours, ranges: row.limit_ranges };
 }
 
+// True if only the marker of something deleted is left. Never for an active row.
+const isMarker = (table, row) => !(table in ONLY_ITEM) && isText(row.deleted_at)
+  && Object.keys(COLUMNS[table]).every((name) => row[name] === null);
+
 // Throws if one row is not as expected. Then nothing of the answer is used.
 function checkRows(rows, table, userId) {
   const isFine = (row) => row?.user_id === userId
     && (table in ONLY_ITEM || isText(row.id))
-    && Object.entries(COLUMNS[table]).every(([name, test]) => test(row[name]))
+    && (isMarker(table, row) || Object.entries(COLUMNS[table]).every(([name, test]) => test(row[name])))
     && Number.isFinite(Date.parse(row.changed_at)) && Number.isFinite(Date.parse(row.updated_at))
     && (row.deleted_at === null || isText(row.deleted_at));
   if (!Array.isArray(rows) || !rows.every(isFine)) {
@@ -288,9 +300,13 @@ function applyRows(draft, rows, isFull) {
       delete waiting[id];
       delete gone[id];
       if (row.deleted_at !== null) {
+        if (table === "workplaces") {
+          // A marker has no content. What this device still knows is better.
+          const former = isMarker(table, row) ? items[table].get(id) ?? sync.formerPlaces[id]?.item : fromRow(table, row);
+          if (former) sync.formerPlaces[id] = { item: former, time };
+        }
         items[table].delete(id);
         delete times[id];
-        if (table === "workplaces") sync.formerPlaces[id] = { item: fromRow(table, row), time };
       } else {
         items[table].set(id, { ...items[table].get(id), ...fromRow(table, row) });
         times[id] = time;
@@ -409,6 +425,24 @@ function combine(draft) {
     putItem(draft, "shifts", other, null, timeOfCombining(draft, "shifts", other)));
 }
 
+// ---------- Old copies on this device ----------
+
+// A deleted workplace is only kept for shifts that still point to it. A device that
+// was away has its own copy, and sends it together with such a shift.
+function forgetFormerPlaces({ sync, items }, now) {
+  const needed = new Set([...items.shifts.values(), ...Object.values(sync.gone.shifts)].map((shift) => shift.workplaceId));
+  for (const [id, { time }] of Object.entries(sync.formerPlaces)) {
+    if (!needed.has(id) && now - time > KEEP_FORMER_PLACES) delete sync.formerPlaces[id];
+  }
+}
+
+// The copy from before the first sync and the old backups can have shifts that were
+// deleted later. They can go 30 days after the first sync finished, if every shift
+// is proven online. Never without an account. now is the time of the database.
+const canRemoveCopies = (data, now) => Boolean(data?.sync?.isComplete)
+  && Number.isFinite(data.sync.copiesSince) && now - data.sync.copiesSince > KEEP_COPIES
+  && countWaiting(data, SHIFT_TABLES) === 0;
+
 // ---------- Syncing ----------
 
 // A deleted item that was refused and never seen online is not there, so there is
@@ -502,6 +536,10 @@ async function syncOnce({ api, store, userId, now = Date.now, isFull = false }) 
       update((draft) => forgetRefusedDeletions(draft, table, rows));
     }
   }
+  update((draft) => {
+    draft.sync.copiesSince ??= onlineNow();
+    forgetFormerPlaces(draft, onlineNow());
+  });
   return { refused: refused.size };
 }
 
@@ -510,6 +548,8 @@ async function syncOnce({ api, store, userId, now = Date.now, isFull = false }) 
 // Everything about shifts on this device, also the old backups and the copy.
 const isShiftData = (key) =>
   key === "shift-tracker" || key === COPY_KEY || key.startsWith("shift-tracker-backup-v");
+
+const isOldCopy = (key) => isShiftData(key) && key !== "shift-tracker";
 
 // Sends what waits, then asks. Returns true if the data can go from this device.
 async function askToLeave({ countUnsent, send, ask }) {
