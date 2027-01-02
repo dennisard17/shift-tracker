@@ -8,6 +8,7 @@ const isoTime = (time) => new Date(time).toISOString();
 function fakeDatabase(world) {
   const tables = { workplaces: new Map(), shifts: new Map(), settings: new Map(), profiles: new Map() };
   const keyOf = (row) => `${row.user_id} ${row.id ?? ""}`;
+  const contentOf = (table, row) => Object.keys(COLUMNS[table]).map((name) => row[name]);
   const deleted = new Set(); // account numbers
   const db = {
     tables,
@@ -48,11 +49,26 @@ function fakeDatabase(world) {
         const old = tables[table].get(keyOf(row));
         const changedAt = isoTime(Math.min(Date.parse(row.changed_at), world.time));
         if (old && changedAt <= old.changed_at) continue;
+        const staysEmpty = old && row.deleted_at && contentOf(table, old).every((value) => value === null);
         tables[table].set(keyOf(row), {
-          ...row, changed_at: changedAt, updated_at: isoTime(world.time),
-          deleted_at: row.deleted_at && isoTime(world.time),
+          ...(staysEmpty ? old : row), changed_at: changedAt, updated_at: isoTime(world.time),
+          deleted_at: row.deleted_at && (old?.deleted_at ?? isoTime(world.time)),
         });
       }
+    },
+    // The daily job. Returns how many rows became empty.
+    emptyOldDeletions() {
+      let count = 0;
+      const isNeeded = (place) => db.live("shifts").some((shift) => shift.user_id === place.user_id && shift.workplace_id === place.id);
+      for (const table of ["shifts", "workplaces"]) {
+        for (const row of tables[table].values()) {
+          if (row.deleted_at === null || world.time - Date.parse(row.deleted_at) <= 80 * ONE_DAY) continue;
+          if (contentOf(table, row).every((value) => value === null) || (table === "workplaces" && isNeeded(row))) continue;
+          for (const name of Object.keys(COLUMNS[table])) row[name] = null;
+          count += 1;
+        }
+      }
+      return count;
     },
   };
   return db;
@@ -293,6 +309,8 @@ async function checkSync(check) {
     await phone.sync({ isFull: true });
     check("Reading everything finds what is missing online and sends it again", [db.live("shifts").length, countWaiting(phone.data), shownData(phone.data)], [1, 0, before]);
   }
+
+  await checkMarkers(check);
 
   { // More than 1000
     const world = { time: SYNC_START };
@@ -712,6 +730,203 @@ async function checkSync(check) {
   check("Random changes on two devices, 150 times", problem, null);
 }
 
+// ---------- A long time after deleting ----------
+
+// Two devices with more to delete. The laptop goes offline, and then the phone
+// deletes w2 with its shift s2. After so many days the laptop is back.
+async function afterDays(days, actOnLaptop = () => {}) {
+  const devices = await twoDevices();
+  const { world, db, phone, laptop, later, syncAll } = devices;
+  phone.add("workplaces", samplePlace("w2", "Example Bar", { weekdayRate: 41 }));
+  phone.add("shifts", sampleShift("s2", "w2", { rate: 41 }));
+  await syncAll();
+  laptop.isOnline = false;
+  later();
+  actOnLaptop("before", laptop);
+  later();
+  phone.remove("shifts", "s2");
+  phone.remove("workplaces", "w2");
+  later();
+  actOnLaptop("after", laptop);
+  await phone.sync();
+  world.time += days * ONE_DAY;
+  const emptied = db.emptyOldDeletions();
+  const again = db.emptyOldDeletions();
+  const text = laptop.text;
+  await laptop.trySync({ isFull: true });
+  const isSameOffline = laptop.text === text;
+  laptop.isOnline = true;
+  return { ...devices, emptied, again, isSameOffline, row: (table, id) => db.tables[table].get(`user-a ${id}`) };
+}
+
+async function checkMarkers(check) {
+  const placeIds = (device) => device.data.workplaces.map(({ id }) => id).sort();
+
+  for (const days of [74, 76, 79, 81, 100, 400]) {
+    for (const isFull of [false, true]) {
+      const { db, laptop, phone, emptied, again, isSameOffline, syncAll } = await afterDays(days);
+      await laptop.sync({ isFull });
+      const first = [laptop.shiftIds(), placeIds(laptop), countWaiting(laptop.data)];
+      await syncAll();
+      check(`Away ${days} days${isFull ? ", reading everything" : ""}: what was deleted goes, the rest stays`,
+        [emptied, again, isSameOffline, first, shownData(phone.data) === shownData(laptop.data), db.live("shifts").length],
+        [days > 80 ? 2 : 0, 0, true, [["s1"], ["w1"], 0], true, 1]);
+    }
+
+    { // A new shift that needs the deleted workplace
+      const { laptop, phone, syncAll } = await afterDays(days, (when, device) => {
+        if (when === "before") device.add("shifts", sampleShift("s3", "w2", { date: "2027-01-28", rate: 41 }));
+      });
+      await laptop.sync();
+      await syncAll();
+      const place = phone.data.workplaces.find(({ id }) => id === "w2");
+      check(`Away ${days} days with a new shift: it arrives, and its workplace is complete again`,
+        [laptop.shiftIds(), phone.shiftIds(), place, countWaiting(laptop.data)],
+        [["s1", "s3"], ["s1", "s3"], samplePlace("w2", "Example Bar", { weekdayRate: 41 }), 0]);
+    }
+
+    for (const when of ["before", "after"]) {
+      const { laptop, phone, syncAll, row } = await afterDays(days, (now, device) => {
+        if (now === when) device.edit("shifts", "s2", { breakMinutes: 7 });
+      });
+      await laptop.sync();
+      await syncAll();
+      const expected = when === "after" ? sampleShift("s2", "w2", { rate: 41, breakMinutes: 7 }) : undefined;
+      const shown = [laptop, phone].map(({ data }) => data.shifts.find(({ id }) => id === "s2"));
+      check(`Away ${days} days, edited ${when} the deletion: the last change wins`,
+        [shown, row("shifts", "s2").rate, countWaiting(laptop.data) + countWaiting(phone.data)],
+        [[expected, expected], when === "after" || days < 80 ? 41 : null, 0]);
+    }
+
+    for (const when of ["before", "after"]) {
+      const { laptop, phone, syncAll, row, db } = await afterDays(days, (now, device) => {
+        if (now !== when) return;
+        device.remove("shifts", "s2");
+        device.remove("workplaces", "w2");
+      });
+      const deletedAt = row("shifts", "s2").deleted_at;
+      await laptop.sync();
+      await syncAll();
+      check(`Away ${days} days, also deleted there ${when}: a marker stays empty and keeps its time`,
+        [laptop.shiftIds(), phone.shiftIds(), row("shifts", "s2").date === null, row("workplaces", "w2").name === null,
+          row("shifts", "s2").deleted_at === deletedAt, countWaiting(laptop.data), db.emptyOldDeletions()],
+        [["s1"], ["s1"], days > 80, days > 80, true, 0, 0]);
+    }
+  }
+
+  { // Answers with a marker
+    const { db, laptop, row } = await afterDays(100);
+    const before = shownData(laptop.data);
+    const { text } = laptop;
+    const good = structuredClone({ shift: row("shifts", "s2"), place: row("workplaces", "w2") });
+    const { read } = db;
+    const answers = {
+      "nothing wrong": { shifts: good.shift },
+      "an active shift without content": { shifts: { ...good.shift, deleted_at: null } },
+      "an active workplace without content": { workplaces: { ...good.place, deleted_at: null } },
+      "a marker without deleted_at": { shifts: { ...good.shift, deleted_at: undefined } },
+      "half a marker": { shifts: { ...good.shift, rate: 41 } },
+      "a deleted shift without a date": { shifts: { ...good.shift, ...toColumns("shifts", sampleShift("s2")), date: null } },
+      "the marker of another user": { shifts: { ...good.shift, user_id: "user-b" } },
+    };
+    for (const [name, rows] of Object.entries(answers)) {
+      for (const isFull of [false, true]) {
+        db.read = async (table, userId, after) => (after?.id ? [] : [rows[table]].filter(Boolean)); // one page
+        const isDone = await laptop.trySync({ isFull });
+        const isFine = name === "nothing wrong";
+        check(`Marker: ${name}${isFull ? ", reading everything" : ""}: ${isFine ? "the shift goes" : "refused, nothing is removed"}`,
+          [isDone, laptop.shiftIds(), shownData(laptop.data) === before], [isFine, isFine ? ["s1"] : ["s1", "s2"], !isFine]);
+        laptop.text = text;
+      }
+    }
+    db.read = async (...values) => { // the second table fails
+      if (values[0] === "workplaces") throw new Error("No internet");
+      return read(...values);
+    };
+    check("Marker: half an answer changes nothing", [await laptop.trySync(), shownData(laptop.data)], [false, before]);
+    db.read = async () => [];
+    await laptop.trySync({ isFull: true });
+    check("Marker: an empty answer removes nothing", shownData(laptop.data), before);
+  }
+
+  { // Former workplaces
+    const { laptop, phone, world, syncAll } = await afterDays(81);
+    const good = samplePlace("w2", "Example Bar", { weekdayRate: 41 });
+    await laptop.sync({ isFull: true });
+    await laptop.sync({ isFull: true });
+    await phone.sync({ isFull: true });
+    check("Former workplace: a marker never replaces it with an empty one",
+      [laptop, phone].map(({ data }) => data.sync.formerPlaces.w2?.item), [good, good]);
+    world.time += 10 * ONE_DAY;
+    await syncAll();
+    check("Former workplace: gone after 90 days", [laptop, phone].map(({ data }) => data.sync.formerPlaces), [{}, {}]);
+    const old = { item: good, time: world.time - 91 * ONE_DAY };
+    const draft = {
+      sync: { formerPlaces: { w2: old, w3: old, w4: old, w5: { ...old, time: world.time - 89 * ONE_DAY } }, gone: { shifts: { s3: sampleShift("s3", "w3") } } },
+      items: { shifts: new Map([["s2", sampleShift("s2", "w2")]]) },
+    };
+    forgetFormerPlaces(draft, world.time);
+    check("Former workplace: stays while a shift or an unsent deletion needs it", Object.keys(draft.sync.formerPlaces), ["w2", "w3", "w5"]);
+  }
+
+  { // A new device, and a backup of the database that was put back
+    const { world, db, phone, laptop, syncAll } = await afterDays(100);
+    const tablet = fakeDevice(world, db, null);
+    tablet.start();
+    await tablet.sync();
+    check("Marker: a new device reads it and shows nothing of it",
+      [tablet.shiftIds(), placeIds(tablet), tablet.data.sync.formerPlaces], [["s1"], ["w1"], {}]);
+    await syncAll();
+    const old = structuredClone(db.tables);
+    phone.add("shifts", sampleShift("s9", "w1", { date: "2027-01-30" }));
+    await syncAll();
+    world.time += 100 * ONE_DAY;
+    for (const table of Object.keys(old)) {
+      db.tables[table].clear();
+      for (const [key, row] of old[table]) db.tables[table].set(key, row);
+    }
+    await laptop.sync({ isFull: true });
+    await syncAll();
+    check("An old backup of the database: the missing shift is sent again, never removed",
+      [laptop.shiftIds(), phone.shiftIds(), db.live("shifts").length], [["s1", "s9"], ["s1", "s9"], 2]);
+  }
+
+  { // Another user
+    const { world, db } = await afterDays(70);
+    const ben = fakeDevice(world, db, sampleData([samplePlace("w1", "Example Hotel"), samplePlace("w2")], [sampleShift("s1"), sampleShift("s2", "w2")]), { userId: "user-b" });
+    ben.start();
+    await ben.sync();
+    const before = shownData(ben.data);
+    world.time += 20 * ONE_DAY;
+    const emptied = db.emptyOldDeletions();
+    await ben.sync({ isFull: true });
+    check("Marker: the same ids of another user stay", [emptied, shownData(ben.data) === before], [2, true]);
+  }
+
+  { // The copy and the old backups
+    const { world, phone, laptop, syncAll } = await twoDevices();
+    const can = (device) => canRemoveCopies(device.data, world.time);
+    const since = phone.data.sync.copiesSince;
+    world.time = since + 30 * ONE_DAY;
+    await syncAll();
+    world.time = since + 30 * ONE_DAY;
+    const atThirty = can(phone);
+    world.time += 1;
+    check("Old copies: after 30 days, and later syncs do not start again", [atThirty, can(phone), phone.data.sync.copiesSince === since], [false, true, true]);
+    phone.edit("shifts", "s1", { breakMinutes: 9 });
+    check("Old copies: not while a change waits", can(phone), false);
+    const fresh = fakeDevice(world, null, sampleData([samplePlace("w1")], [sampleShift("s1")]));
+    const without = can(fresh);
+    fresh.start();
+    world.time += 100 * ONE_DAY;
+    check("Old copies: never without an account, before the first sync or without data", [without, can(fresh), canRemoveCopies(null, world.time)], [false, false, false]);
+    check("Old copies: which keys", ["shift-tracker", COPY_KEY, "shift-tracker-backup-v4", "shift-tracker-login", "other"].map(isOldCopy), [false, true, true, false, false]);
+    laptop.store.update((old) => ({ ...old, sync: { ...old.sync, copiesSince: undefined } })); // synced before this existed
+    await laptop.sync();
+    check("Old copies: a device that synced before this rule gets 30 more days", [laptop.data.sync.copiesSince, can(laptop)], [world.time, false]);
+  }
+}
+
 // ---------- Random changes ----------
 
 function seededRandom(seed) { // the same numbers for the same seed (mulberry32)
@@ -822,6 +1037,8 @@ async function randomRun(seed) {
   for (let i = below(8); i > 0; i -= 1) act(pick(devices)); // before signing in
   for (let step = 0; step < 50; step += 1) {
     const device = pick(devices);
+    if (random() < 0.05) world.time += below(100) * ONE_DAY; // a long absence
+    if (random() < 0.3) db.emptyOldDeletions();
     const kind = random();
     if (kind < 0.6) act(device);
     else if (kind < 0.7) device.isOnline = !device.isOnline;
@@ -843,6 +1060,19 @@ async function randomRun(seed) {
     for (const device of devices) {
       world.time += 1000;
       await device.sync();
+    }
+  }
+
+  // Long after that, everything deleted is empty and nothing else has changed.
+  const shown = shownData(devices[0].data);
+  world.time += 81 * ONE_DAY;
+  db.emptyOldDeletions();
+  for (const device of devices) await device.sync({ isFull: true });
+  if (shownData(devices[0].data) !== shown) return "emptying changed what the user sees";
+  for (const table of ["workplaces", "shifts"]) {
+    for (const row of db.tables[table].values()) {
+      const isEmpty = Object.keys(COLUMNS[table]).every((name) => row[name] === null);
+      if (isEmpty !== (row.deleted_at !== null)) return `${table} ${row.id} is ${isEmpty ? "empty" : "not empty"}`;
     }
   }
 

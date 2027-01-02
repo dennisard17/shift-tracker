@@ -1,8 +1,10 @@
 // Runs the real sync.js and supabase-js against a real Supabase that exists only
 // during this run on GitHub. tests.html tests the rules, this tests the requests.
 //   API_URL=… ANON_KEY=… node supabase/tests/sync_check.cjs
-// With "no-names" it expects that the table for names cannot be used.
+// With "no-names" it expects that the table for names cannot be used. With
+// "markers" it also changes the database directly, as if 81 days went by.
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
@@ -177,7 +179,83 @@ async function withoutNames() {
   console.log("ok: the shifts sync without names");
 }
 
-(process.argv[2] === "no-names" ? withoutNames() : main()).catch((error) => {
+// Runs SQL as the owner of the tables, in the database of this run.
+function database(sql) {
+  const container = execFileSync("docker", ["ps", "--quiet", "--filter", "name=supabase_db_"]).toString().trim();
+  return execFileSync("docker", ["exec", container, "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-qtA", "-c", sql]).toString().trim();
+}
+
+// The job really runs here, by the schedule of the database.
+async function checkMarkers() {
+  const user = await signUp(`markers-${Date.now()}`);
+  const place = { ...workplace, id: "w2", name: "Example Bar" };
+  const some = [...shifts.slice(0, 2), { ...shifts[2], workplaceId: "w2" }, { ...shifts[3], workplaceId: "w2" }];
+  const phone = createDevice(user, { workplaces: [workplace, place], shifts: some });
+  const [laptop, late, editor] = [1, 2, 3].map(() => createDevice(user));
+  await phone.sync();
+  for (const device of [laptop, late, editor]) await device.sync();
+
+  phone.save({ shifts: some.slice(0, 2) });
+  phone.save({ workplaces: [workplace] });
+  await new Promise((resolve) => setTimeout(resolve, 10)); // so the next changes are newer
+  late.save({ shifts: some.filter(({ id }) => id !== "s2") }); // deleted there too, a little later
+  editor.save({ shifts: some.map((shift) => (shift.id === "s3" ? { ...shift, rate: 44 } : shift)) });
+  assert.deepEqual(await phone.sync(), { refused: 0 });
+
+  database(`alter table public.shifts disable trigger set_updated_at;
+    alter table public.workplaces disable trigger set_updated_at;
+    update public.shifts set deleted_at = deleted_at - interval '81 days' where deleted_at is not null;
+    update public.workplaces set deleted_at = deleted_at - interval '81 days' where deleted_at is not null;
+    alter table public.shifts enable trigger set_updated_at;
+    alter table public.workplaces enable trigger set_updated_at;`);
+  assert.equal(database("select oldest_days from private.deletion_status()"), "81");
+  database("select cron.alter_job(jobid, schedule := '1 seconds') from cron.job where jobname = 'empty-old-deletions'");
+  let status = "";
+  for (let i = 0; i < 20 && !status.startsWith("succeeded"); i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    status = database("select status || ' ' || coalesce(oldest_days, 0) from private.deletion_status() where status = 'succeeded'");
+  }
+  assert.equal(status, "succeeded 0");
+  database("select cron.alter_job(jobid, schedule := '17 16 * * *') from cron.job where jobname = 'empty-old-deletions'");
+  const rowOf = async (table, id) => (await user.client.from(table).select().eq("id", id)).data[0];
+  const isEmpty = async (table, id) => Object.entries(await rowOf(table, id))
+    .every(([name, value]) => (["user_id", "id", "changed_at", "updated_at", "deleted_at"].includes(name) ? value !== null : value === null));
+  assert.deepEqual([await isEmpty("shifts", "s2"), await isEmpty("shifts", "s3"), await isEmpty("workplaces", "w2")], [true, true, true]);
+  console.log("ok: the daily job ran by itself and emptied what was deleted 81 days ago");
+
+  assert.notEqual((await user.client.rpc("empty_old_deletions")).error, null);
+  assert.notEqual((await user.client.schema("private").rpc("empty_old_deletions")).error, null);
+  const { changed_at, updated_at, deleted_at } = await rowOf("shifts", "s2");
+  const empty = { workplace_id: null, date: null, rostered_start: null, rostered_end: null, break_minutes: null, rate: null };
+  const active = await user.client.from("shifts").update({ ...empty }).eq("id", "s0").select();
+  assert.equal(active.error?.code, "23514");
+  console.log("ok: the app cannot run the job or empty a shift");
+
+  await laptop.sync();
+  assert.deepEqual(sorted(laptop.data.shifts), sorted(some.slice(0, 2)));
+  assert.deepEqual(laptop.data.workplaces, [workplace]);
+  assert.equal(laptop.data.sync.formerPlaces.w2.item.name, "Example Bar");
+  console.log("ok: a device that was away removes what was deleted, and nothing else");
+
+  assert.deepEqual(await late.sync(), { refused: 0 });
+  assert.equal(countWaiting(late.data), 0);
+  const marker = await rowOf("shifts", "s2");
+  assert.equal(await isEmpty("shifts", "s2"), true);
+  assert.equal(marker.deleted_at, deleted_at);
+  assert.ok(marker.changed_at > changed_at && marker.updated_at > updated_at);
+  console.log("ok: a late deletion leaves the marker empty");
+
+  assert.deepEqual(await editor.sync(), { refused: 0 });
+  for (const device of [phone, laptop]) await device.sync();
+  for (const device of [editor, phone, laptop]) {
+    assert.deepEqual(sorted(device.data.shifts), sorted([...some.slice(0, 2), { ...some[3], rate: 44 }]));
+    assert.deepEqual(sorted(device.data.workplaces), sorted([workplace, place]));
+  }
+  console.log("ok: a newer edit brings the shift and its workplace back, complete");
+}
+
+const checks = { "no-names": withoutNames, markers: checkMarkers };
+(checks[process.argv[2]] ?? main)().catch((error) => {
   console.error(error);
   process.exit(1);
 });

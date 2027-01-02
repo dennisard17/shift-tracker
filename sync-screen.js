@@ -114,6 +114,7 @@ async function runSyncs() {
       // Only one tab at a time.
       const { refused } = await (navigator.locks ? navigator.locks.request("shift-tracker-sync", sync) : sync());
       refusedCount = refused;
+      removeOldCopies();
     } catch {
       next = null; // the marks are still there, the next try comes within a minute
     }
@@ -131,6 +132,15 @@ function prepareSync(userId) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(startSync(saved, userId, Date.now())));
   showWhenQuiet();
   return true;
+}
+
+// See canRemoveCopies. Only after a sync, so never without an account.
+function removeOldCopies() {
+  const saved = syncStore.read();
+  if (!canRemoveCopies(saved, Date.now() + saved?.sync?.offset)) return;
+  for (const key of Object.keys(localStorage)) {
+    if (isOldCopy(key)) localStorage.removeItem(key);
+  }
 }
 
 // How many things on this device are not proven online for this account.
