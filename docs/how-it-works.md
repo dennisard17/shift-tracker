@@ -157,7 +157,7 @@ sequenceDiagram
 The device saves first and never waits for the internet. Each change gets a mark, "not proven online". The mark goes away only when the app has read the change back from the database.
 
 ```mermaid
-flowchart LR
+flowchart TB
   save["User saves"] --> mark["Saved here,<br/>marked as waiting"]
   mark --> read["Read what<br/>is new online"]
   read --> combine["Combine.<br/>Last change wins"]
@@ -177,7 +177,7 @@ flowchart LR
 A deleted shift cannot simply disappear from the database, because other devices would send it again.
 
 ```mermaid
-flowchart LR
+flowchart TB
   active(["Active"]) -- "user deletes it" --> hidden(["Hidden"])
   hidden -- "80 days" --> marker(["Marker"])
   active & hidden & marker -- "account deleted" --> gone(["Gone"])
@@ -242,7 +242,7 @@ GitHub shows three checks: `app` for the first row, `test` for the second and `s
 ## 8. From an idea to users
 
 ```mermaid
-flowchart LR
+flowchart TB
   issue["Issue"] --> branch["Branch"]
   branch --> pr["Pull request"]
   pr --> checks["3 green checks"]
