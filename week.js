@@ -81,3 +81,4 @@ function placeBlocks(shifts) {
   closeGroup();
   return blocks;
 }
+thisDoesNotExist();
