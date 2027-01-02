@@ -46,6 +46,7 @@ function showAccount() {
   byId("account-row").hidden = email !== null;
   byId("profile-card").hidden = email === null;
   byId("sign-out").hidden = email === null;
+  byId("delete-account").hidden = email === null;
   if (email) showProfile(email);
   byId("saved-where").textContent = email && isAllOnline()
     ? "Your data is saved on this device and online."
@@ -254,7 +255,11 @@ async function checkCode(code) {
   byId("code-again").disabled = true;
   showMessage("code", "", "Checking");
   const result = await signIn.check(email, code);
-  if (canSave && signIn.userId() !== null && isOfAnotherUser(syncStore.read(), signIn.userId())) {
+  const isOthers = canSave && signIn.userId() !== null && isOfAnotherUser(syncStore.read(), signIn.userId());
+  // That other account may be deleted. Then nobody can sign in with it first.
+  const wasDeleted = isOthers && await clearIfDeleted();
+  if (wasDeleted) tellWhenHome();
+  if (isOthers && !wasDeleted) {
     input.readOnly = false;
     byId("code-again").disabled = false;
     signIn.signOut();
@@ -334,6 +339,15 @@ byId("copy-address").addEventListener("click", async () => {
 
 // ---------- Start ----------
 
+// On the way through signing in there is no place for the message yet.
+function tellWhenHome() {
+  const timer = setInterval(() => {
+    if (topScreen() !== "home-screen" || isBusy()) return;
+    clearInterval(timer);
+    tellCleared();
+  }, 250);
+}
+
 // Signing in or out in another tab.
 window.addEventListener("storage", ({ key }) => {
   if (key === LOGIN_KEY) showAccount();
@@ -345,6 +359,7 @@ if (signIn.email() !== null) {
   requestSync(); // in the background, home never waits
   askNameAtStart();
 } else {
+  syncOrAsk();
   // The phone may have closed the app while the user was reading the email.
   const email = signIn.waitingFor();
   if (email !== null && openScreens.length === 1) {

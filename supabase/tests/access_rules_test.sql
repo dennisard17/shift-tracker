@@ -70,6 +70,42 @@ create table public.forgotten (id int);
 select results_eq('select pg_temp.tables_without_rules()', array['forgotten'], 'A new table without rules is found');
 drop table public.forgotten;
 
+-- Deleting an account must reach every table. So each one needs a user id that is
+-- never empty and goes away together with the account.
+create function pg_temp.tables_not_deleted() returns setof text language sql as $$
+  select relname::text from pg_class
+  where relnamespace = 'public'::regnamespace and relkind in ('r', 'p')
+    and relname <> 'deleted_accounts'
+    and not exists (
+      select from pg_constraint join pg_attribute on attrelid = conrelid and attnum = conkey[1]
+      where conrelid = pg_class.oid and contype = 'f' and confrelid = 'auth.users'::regclass
+        and confdeltype = 'c' and cardinality(conkey) = 1 and attnotnull)
+$$;
+-- The tables with a row that has this text anywhere, whatever the column is called.
+create function pg_temp.tables_with(part text) returns setof text language plpgsql as $$
+declare
+  one text;
+  is_there boolean;
+begin
+  for one in select relname from pg_class
+    where relnamespace = 'public'::regnamespace and relkind in ('r', 'p') order by relname::text
+  loop
+    execute format('select exists (select from public.%I t where strpos(to_jsonb(t)::text, $1) > 0)', one) into is_there using part;
+    if is_there then return next one; end if;
+  end loop;
+end
+$$;
+select is_empty('select pg_temp.tables_not_deleted()', 'Deleting an account reaches every table');
+create table public.forgotten (user_id uuid not null);
+select results_eq('select pg_temp.tables_not_deleted()', array['forgotten'], 'A new table without a link to the account is found');
+drop table public.forgotten;
+create table public.forgotten (user_id uuid not null references auth.users (id));
+select results_eq('select pg_temp.tables_not_deleted()', array['forgotten'], 'A new table with a link that does not delete is found');
+drop table public.forgotten;
+create table public.forgotten (user_id uuid references auth.users (id) on delete cascade);
+select results_eq('select pg_temp.tables_not_deleted()', array['forgotten'], 'A new table where the user can be empty is found');
+drop table public.forgotten;
+
 -- ---------- A and A's own rows ----------
 
 set local role authenticated;
@@ -339,6 +375,14 @@ select throws_ok(
 select throws_ok('update public.shifts set rate = 0', '42501', null, 'Not signed in: no changing');
 select throws_ok('delete from public.shifts', '42501', null, 'Not signed in: no deleting');
 select throws_ok('select public.server_time()', '42501', null, 'Not signed in: not even the clock');
+select throws_ok('select public.delete_account()', '42501', null, 'Not signed in: no deleting an account');
+select throws_ok('select * from public.deleted_accounts', '42501', null, 'Not signed in: no list of deleted accounts');
+select is(public.is_account_deleted('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'), false, 'Not signed in: A is not deleted yet');
+
+-- Signed in, but without a user id
+set local role authenticated;
+set local request.jwt.claims to '{"role": "authenticated"}';
+select throws_ok('select public.delete_account()', '42501', null, 'Without a user id there is no account to delete');
 
 -- ---------- Afterwards ----------
 
@@ -347,13 +391,54 @@ select results_eq(
   'select pg_temp.rows_of_b()', 'select line from b_before order by 1',
   'All rows of B are exactly as before');
 
-delete from auth.users where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+-- ---------- Deleting an account ----------
+
+-- A new table has to get a row of A above, or this fails.
+select results_eq(
+  $$select pg_temp.tables_with('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')$$,
+  $$select relname::text collate "default" from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p')
+    and relname <> 'deleted_accounts' order by relname::text$$,
+  'Before deleting, A has rows in every table');
+
+set local role authenticated;
+set local request.jwt.claims to '{"sub": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "role": "authenticated"}';
+select throws_ok('select * from public.deleted_accounts', '42501', null, 'A cannot list deleted accounts');
+select throws_ok($$insert into public.deleted_accounts (user_id) values ('cccccccc-cccc-4ccc-8ccc-cccccccccccc')$$, '42501', null, 'A cannot mark another account as deleted');
+select throws_ok($$delete from auth.users where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'$$, '42501', null, 'A cannot delete an account without the function');
+select is(public.delete_account(), true, 'A deletes the account of A');
+select is(public.delete_account(), true, 'A second try also says that it is gone');
+select is(public.is_account_deleted('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'), true, 'A is deleted');
+select is(public.is_account_deleted('cccccccc-cccc-4ccc-8ccc-cccccccccccc'), false, 'C is not deleted');
+select is(public.is_account_deleted(null), false, 'No account number: no');
+-- The login of A is still good for a while
+select throws_ok(
+  $$insert into public.profiles (user_id, name) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Ana')$$,
+  '23503', null, 'With the old login nothing can be saved any more');
+
+reset role;
 select is_empty(
-  $$select user_id from public.workplaces where user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
-    union all select user_id from public.shifts where user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
-    union all select user_id from public.settings where user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
-    union all select user_id from public.profiles where user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'$$,
-  'Deleting user A removes all rows of A');
+  $$select id::text from auth.users where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    union all select pg_temp.tables_with('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa') except select 'deleted_accounts'$$,
+  'No row of A is left in any table');
+select results_eq(
+  $$select to_jsonb(t) - 'deleted_at' from public.deleted_accounts t$$,
+  $$values ('{"user_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}'::jsonb)$$,
+  'Only the account number and the time of A are kept');
+select is((select count(*)::int from auth.users), 2, 'B and C still have their accounts');
+
+-- The same email again is a new account. The old login cannot delete it.
+insert into auth.users (id, email) values ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'a@example.com');
+insert into public.profiles (user_id, name) values ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'Ana');
+set local role authenticated;
+set local request.jwt.claims to '{"sub": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "role": "authenticated"}';
+select is(public.delete_account(), true, 'Another try with the old login says that the old account is gone');
+set local role anon;
+set local request.jwt.claims to '{"role": "anon"}';
+select is(public.is_account_deleted('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'), true, 'Anyone who knows the number can ask, also without a login');
+select is(public.is_account_deleted('dddddddd-dddd-4ddd-8ddd-dddddddddddd'), false, 'The new account with the same email is not deleted');
+reset role;
+select results_eq(
+  $$select pg_temp.tables_with('dddddddd-dddd-4ddd-8ddd-dddddddddddd')$$, array['profiles'], 'The new account keeps its rows');
 select results_eq(
   'select pg_temp.rows_of_b()', 'select line from b_before order by 1',
   'Deleting user A leaves the rows of B');

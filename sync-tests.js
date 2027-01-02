@@ -8,8 +8,18 @@ const isoTime = (time) => new Date(time).toISOString();
 function fakeDatabase(world) {
   const tables = { workplaces: new Map(), shifts: new Map(), settings: new Map(), profiles: new Map() };
   const keyOf = (row) => `${row.user_id} ${row.id ?? ""}`;
+  const deleted = new Set(); // account numbers
   const db = {
     tables,
+    deleted,
+    // token is the account number here. The answer is what Supabase sends.
+    deleteAccount(token) {
+      deleted.add(token);
+      for (const rows of Object.values(tables)) {
+        for (const [key, row] of rows) if (row.user_id === token) rows.delete(key);
+      }
+      return true;
+    },
     pageSize: 1000,
     names: "fine", // or "missing": there is no table for names, or "read only"
     reads: 0,
@@ -29,6 +39,7 @@ function fakeDatabase(world) {
       const refuse = () => { throw Object.assign(new Error("Refused"), { isRefused: true }); };
       if (table === "profiles" && db.names !== "fine") throw Object.assign(new Error("Not allowed"), { isNotAllowed: true });
       for (const row of rows) { // all or nothing
+        if (deleted.has(row.user_id)) refuse(); // the account is not there any more
         if (table === "profiles" && (row.name === "" || [...row.name].length > 2000)) refuse();
         if (table === "workplaces" && row.name.length > 200) refuse();
         if (table === "shifts" && !tables.workplaces.has(`${row.user_id} ${row.workplace_id}`)) refuse();
@@ -597,6 +608,92 @@ async function checkSync(check) {
     later();
     check("When the table is there, the name is sent",
       [await phone.sync(), countWaiting(phone.data), await laptop.trySync(), laptop.name], [{ refused: 0 }, 0, true, "Ana"]);
+  }
+
+  { // Deleting an account
+    check("Delete: the word", ["DELETE", "delete", " Delete ", "\u00A0DELETE\n", "", "DELET", "DELETE!", "DE LETE"].map(isDeleteWord),
+      [true, true, true, true, false, false, false, false]);
+
+    const { world, db, phone, laptop, later, syncAll } = await twoDevices();
+    phone.setName("Ana");
+    await syncAll();
+    const ben = fakeDevice(world, db, sampleData([samplePlace("w1", "Example Hotel")], [sampleShift("s1")]), { userId: "user-b" });
+    ben.start();
+    await ben.sync();
+    const bensData = shownData(ben.data);
+    // trouble: what goes wrong with the request
+    const api = (trouble = {}) => ({
+      deleteAccount: async (token) => {
+        calls.push(token);
+        if (trouble.before) throw new Error("No internet");
+        const result = db.deleteAccount(token);
+        if (trouble.after) throw new Error("No internet");
+        return "answer" in trouble ? trouble.answer : result;
+      },
+      isAccountDeleted: async (userId) => {
+        if (trouble.before || trouble.after) throw new Error("No internet");
+        return "asked" in trouble ? trouble.asked : db.deleted.has(userId);
+      },
+    });
+    const calls = [];
+    const login = (userId) => async () => ({ userId, token: userId });
+    const tryDelete = (trouble, getLogin = login("user-a")) => deleteAccount({ userId: "user-a", getLogin, api: api(trouble) });
+
+    laptop.isOnline = false;
+    later();
+    laptop.add("shifts", sampleShift("s5", "w1", { date: "2027-01-29" }));
+    const laptopBefore = laptop.text;
+
+    check("Delete: no internet is not a yes", [await tryDelete({ before: true }), db.live("shifts").length, phone.shiftIds()], [false, 2, ["s1"]]);
+    for (const answer of [null, undefined, false, "", "true", 1, [], {}, "<h1>Wi-Fi</h1>"]) {
+      const strange = { deleteAccount: async () => answer, isAccountDeleted: async () => answer };
+      check(`Delete: ${JSON.stringify(answer)} is not a yes`, [
+        await deleteAccount({ userId: "user-a", getLogin: login("user-a"), api: strange }),
+        await findDeletedOwner(laptop.data, strange)], [false, null]);
+    }
+    check("Delete: nobody was deleted yet", [await findDeletedOwner(laptop.data, api()), await findDeletedOwner(ben.data, api())], [null, null]);
+
+    check("Delete: the answer gets lost", [await tryDelete({ after: true }), db.live("shifts").map((row) => row.user_id)], [false, ["user-b"]]);
+    check("Delete: the second try counts as success", await tryDelete({}), true);
+    check("Delete: everything of the user is gone online, the other user keeps everything",
+      [Object.values(db.tables).flatMap((rows) => [...rows.values()]).filter((row) => row.user_id === "user-a").length, [...db.deleted]], [0, ["user-a"]]);
+    await ben.sync({ isFull: true });
+    check("Delete: the device of the other user is the same", [shownData(ben.data) === bensData, await findDeletedOwner(ben.data, api())], [true, null]);
+
+    check("Delete: the offline device keeps its shifts until there is a clear yes",
+      [await findDeletedOwner(laptop.data, api({ before: true })), laptop.text === laptopBefore], [null, true]);
+    laptop.isOnline = true;
+    later();
+    await laptop.trySync({ isFull: true });
+    check("Delete: a sync alone removes nothing and brings nothing back", [laptop.shiftIds(), db.live("shifts").length], [["s1", "s5"], 1]);
+    check("Delete: then the other device learns it, also with unsent changes and without a login", await findDeletedOwner(laptop.data, api()), "user-a");
+    check("Delete: data without an account is never asked about", [
+      await findDeletedOwner(sampleData([samplePlace("w1")], [sampleShift("s1")]), { isAccountDeleted: () => { throw new Error("Asked"); } }),
+      ownerOf(sampleData([], [])), ownerOf(null)], [null, null, null]);
+
+    // The same email signs up again and gets a new account number.
+    const again = fakeDevice(world, db, null, { userId: "user-a2" });
+    again.start();
+    again.add("workplaces", samplePlace("w8"));
+    again.add("shifts", sampleShift("s8", "w8"));
+    await again.sync();
+    calls.length = 0;
+    check("Delete: a second try never deletes a newer account with the same email",
+      [await tryDelete({}, login("user-a2")), calls, db.live("shifts").filter((row) => row.user_id === "user-a2").length, db.deleted.has("user-a2")],
+      [true, [], 1, false]);
+    check("Delete: a second try without a login, or if it cannot be read",
+      [await tryDelete({}, async () => null), await tryDelete({}, async () => { throw new Error("Broken"); }), calls], [true, true, []]);
+    check("Delete: the old data does not go into the new account", [isOfAnotherUser(laptop.data, "user-a2"), again.shiftIds(), await findDeletedOwner(again.data, api())], [true, ["s8"], null]);
+
+    // The new login replaces the old one between reading it and deleting.
+    const { db: db2 } = await twoDevices();
+    let saved = "user-a";
+    const isGone = await deleteAccount({
+      userId: "user-a",
+      getLogin: async () => { const old = { userId: saved, token: saved }; saved = "user-a2"; return old; },
+      api: { deleteAccount: async (token) => db2.deleteAccount(token), isAccountDeleted: async (id) => db2.deleted.has(id) },
+    });
+    check("Delete: a login that changes at the last moment", [isGone, [...db2.deleted]], [true, ["user-a"]]);
   }
 
   { // A device that synced before names existed

@@ -32,7 +32,7 @@ Signing in syncs your shifts, workplaces, work hour limit and name between your 
 3. Run `python3 -m http.server 8000 --bind 127.0.0.1` in the repo folder.
 4. Open http://127.0.0.1:8000.
 
-Then the app contacts your Supabase project, only for signing in and syncing. Signing out removes the shifts from that browser, they stay online. `lib/supabase.js` is supabase-js 2.121.0 (MIT License).
+Then the app contacts your Supabase project, only for signing in, syncing and deleting your account. Signing out removes the shifts from that browser, they stay online. `lib/supabase.js` is supabase-js 2.121.0 (MIT License).
 
 ## Known limitations
 - Pasted rosters are read with fixed rules, so some message formats are not found. Always check the review.
