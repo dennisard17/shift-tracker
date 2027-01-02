@@ -60,8 +60,8 @@
 - Home shows, from top to bottom: next shift, this week in seven columns,
   pay and hours, later this week, and the work hour limit.
 - "Settings" on home has Workplaces and Work hour limit, and on localhost the
-  account above them. Signed in, "Sign out" and "Delete account" are below
-  them.
+  account above them and Privacy below them. Signed in, "Sign out" and "Delete
+  account" come last.
 - Calendar has a Month / List switch. Month opens first. Saving, deleting
   and going back keep the same month and day.
 - Month counts a shift on its start date. List groups whole weeks, so its
@@ -237,7 +237,7 @@ allowances, public holiday rates, tax.
 - Never log an email, code or session, and never show raw error text.
 - tests.html uses a fake Supabase and fake storage. It never sends an email and
   never touches a real login or real shifts.
-- Before this goes live: a privacy page, and the launch checks below.
+- Before this goes live: the launch checks below.
 
 # Deleting your account (localhost only for now)
 - At once and for good, after typing DELETE. The rules are in deleting.js,
@@ -258,11 +258,24 @@ allowances, public holiday rates, tax.
 - The same email again is a new account with another number. A second try never
   deletes it, and old data never goes into it.
 
-# Launch checks
+# Launch checks (before sign-in goes live)
 - "Write audit logs to the database" must be off in every Supabase project we
   use. Those logs contain emails and stay after an account is deleted.
-- The logs in the Supabase dashboard are outside the app, so the privacy page
-  must mention them.
+- Removing deleted rows after 90 days (issue 33) must work, because the Privacy
+  screen promises it.
+- Check the region and the backups of the live Supabase project. The Privacy
+  screen says Sydney and "removed online at once". Update it if that is wrong.
+
+# Privacy
+- The Privacy screen is in index.html, opened from Settings and from the sign-in
+  screen. Localhost only for now.
+- The contact address is only in CONTACT_EMAIL in sign-in-screen.js. It is public
+  on purpose, the only personal detail allowed in the repo.
+- Never save health information or tax file numbers.
+- When we save a new kind of data, or send data to a new company, update the
+  Privacy screen and its date in the same PR.
+- The logs in the Supabase dashboard are outside the app, so the screen must keep
+  mentioning them.
 
 # Name of the user (localhost only for now)
 - Signed in with a name, home shows "Hello, [name]" after the R, and an avatar

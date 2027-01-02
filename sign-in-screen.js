@@ -3,6 +3,7 @@
 // config.local.js is filled in.
 
 const LIVE_ADDRESS = "https://dennisard17.github.io/shift-tracker/";
+const CONTACT_EMAIL = "dennis.ardiansya@gmail.com"; // on the Privacy screen, public
 
 // ---------- supabase-js ----------
 
@@ -96,6 +97,15 @@ byId("sign-out").addEventListener("click", async ({ currentTarget: button }) => 
   byId("settings-note").textContent = isOnline && canSave ? "Signed out. Your shifts are still online." : "Signed out.";
   byId("account-button").focus();
 });
+
+// ---------- Privacy ----------
+
+byId("open-privacy").hidden = false;
+byId("contact-email").textContent = CONTACT_EMAIL;
+byId("contact-email").href = `mailto:${CONTACT_EMAIL}`;
+for (const id of ["open-privacy", "read-privacy"]) {
+  byId(id).addEventListener("click", () => openScreen("privacy-screen"));
+}
 
 // ---------- Name ----------
 
