@@ -13,6 +13,7 @@ window.addEventListener("focus", refreshIfOutdated);
 setInterval(refreshIfOutdated, 60 * 1000);
 
 loadData();
+arrangeParts();
 render();
 
 // ---------- Signing in ----------

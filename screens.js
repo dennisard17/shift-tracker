@@ -18,11 +18,15 @@ const topScreen = () => openScreens.at(-1).id;
 
 function showTopScreen() {
   const top = topScreen();
+  arrangeParts();
   for (const screen of document.querySelectorAll(".screen")) screen.hidden = screen.id !== top;
   byId("tabs").hidden = !isTab(top);
   byId("add-area").hidden = top === "earnings-screen";
-  for (const button of tabButtons) {
-    if (button.dataset.tab === top) button.setAttribute("aria-current", "page");
+  // The menu of a wide screen stays when another screen is open on a tab.
+  const isInSettings = openScreens.some(({ id }) => id === "settings-screen");
+  const tab = openScreens.findLast(({ id }) => isTab(id)).id;
+  for (const button of [...tabButtons, byId("menu-settings")]) {
+    if (isInSettings ? !button.dataset.tab : button.dataset.tab === tab) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   }
 }
@@ -54,7 +58,7 @@ function openTab(id) {
   window.scrollTo(0, tabScroll[id] ?? 0);
 }
 
-for (const button of tabButtons) button.addEventListener("click", () => openTab(button.dataset.tab));
+for (const button of tabButtons) button.addEventListener("click", () => openFromMenu(button.dataset.tab));
 
 // ---------- Opening and closing ----------
 
@@ -105,7 +109,7 @@ function closeTo(depth) {
   window.scrollTo(0, below.scroll);
   if (!below.focus) { // from another tab to Home
     clearNotes();
-    if (byId("tabs").contains(document.activeElement)) tabButtons[0].focus();
+    if (byId("menu").contains(document.activeElement)) tabButtons[0].focus();
     return;
   }
   if (below.focus.isConnected && below.focus !== document.body) below.focus.focus({ preventScroll: true });
@@ -146,19 +150,18 @@ const isLocked = () => Boolean(screenRules[topScreen()]?.isLocked?.());
 const wouldLose = (depth) =>
   openScreens.slice(depth + 1).some(({ id }) => screenRules[id]?.isChanged?.());
 
-// Goes back, but asks first if the user would lose something.
+// Asks first if the user would lose something.
+async function mayLeave(depth) {
+  return !wouldLose(depth) || ask({
+    title: "Leave without saving?",
+    text: "Your changes are not saved yet.",
+    yes: "Leave",
+    no: "Stay",
+  });
+}
+
 async function goBack(depth = openScreens.length - 2) {
-  if (isLocked()) return;
-  if (wouldLose(depth)) {
-    const leave = await ask({
-      title: "Leave without saving?",
-      text: "Your changes are not saved yet.",
-      yes: "Leave",
-      no: "Stay",
-    });
-    if (!leave) return;
-  }
-  leaveTo(depth);
+  if (!isLocked() && await mayLeave(depth)) leaveTo(depth);
 }
 
 window.addEventListener("popstate", (event) => {

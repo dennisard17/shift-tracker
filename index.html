@@ -34,7 +34,7 @@
       }
     } catch { /* home.js decides */ }
   </script>
-  <link rel="stylesheet" href="style.css?v=32">
+  <link rel="stylesheet" href="style.css?v=33">
 </head>
 <body>
   <div id="splash" aria-hidden="true"></div>
@@ -44,12 +44,13 @@
     <header class="screen-head">
       <h1 id="app-name" tabindex="-1">
         <span class="only-read">Rosterin</span>
-        <span aria-hidden="true"><svg id="logo" viewBox="46 38 92 113"><mask id="cut" maskUnits="userSpaceOnUse" x="40" y="30" width="110" height="130"><rect x="40" y="30" width="110" height="130" fill="#fff"/><rect x="-6" y="-6" width="70" height="41" rx="20.5" fill="#000" transform="translate(95 95) rotate(45)"/></mask><g class="top"><path fill="#FFC15E" d="M82 44a6 6 0 0 1 6-6h17a33 33 0 0 1 32.86 30H82z"/></g><g class="bowl"><path mask="url(#cut)" fill="#6ED3E8" d="M82 74h55.86A33 33 0 0 1 105 104H88a6 6 0 0 1-6-6z"/></g><g class="leg"><rect width="58" height="29" rx="14.5" fill="#B9E769" transform="translate(95 95) rotate(45)"/></g><g class="stem"><rect x="46" y="38" width="29" height="104" rx="13" fill="#FF9478"/></g></svg><span id="logo-rest">osterin</span></span>
+        <span id="name-picture" aria-hidden="true"><svg id="logo" viewBox="46 38 92 113"><mask id="cut" maskUnits="userSpaceOnUse" x="40" y="30" width="110" height="130"><rect x="40" y="30" width="110" height="130" fill="#fff"/><rect x="-6" y="-6" width="70" height="41" rx="20.5" fill="#000" transform="translate(95 95) rotate(45)"/></mask><g class="top"><path fill="#FFC15E" d="M82 44a6 6 0 0 1 6-6h17a33 33 0 0 1 32.86 30H82z"/></g><g class="bowl"><path mask="url(#cut)" fill="#6ED3E8" d="M82 74h55.86A33 33 0 0 1 105 104H88a6 6 0 0 1-6-6z"/></g><g class="leg"><rect width="58" height="29" rx="14.5" fill="#B9E769" transform="translate(95 95) rotate(45)"/></g><g class="stem"><rect x="46" y="38" width="29" height="104" rx="13" fill="#FF9478"/></g></svg><span id="logo-rest">osterin</span></span>
+        <span id="home-title" class="only-wide">Home</span>
         <span id="greeting" hidden>Hello,&nbsp;<bdi id="greeting-name"></bdi></span>
       </h1>
       <button type="button" id="open-settings" class="pill">Settings</button>
     </header>
-    <script src="splash.js?v=32" async></script>
+    <script src="splash.js?v=33" async></script>
 
     <div id="overlap-now"></div>
     <div id="limit-over"></div>
@@ -99,9 +100,9 @@
   </main>
 
   <main id="shifts-screen" class="screen" hidden>
-    <header class="screen-head">
+    <header id="calendar-head" class="screen-head">
       <span class="screen-name">Calendar</span>
-      <div class="view-switch" role="group" aria-label="View">
+      <div id="view-switch" class="view-switch" role="group" aria-label="View">
         <button type="button" id="show-month" aria-pressed="true">Month</button>
         <button type="button" id="show-list" aria-pressed="false">List</button>
       </div>
@@ -109,7 +110,7 @@
 
     <div id="month-view" class="view">
       <div>
-        <div class="month-head">
+        <div id="month-head" class="month-head">
           <h1 id="month-title" tabindex="-1" aria-live="polite"></h1>
           <button type="button" id="previous-month" aria-label="Previous month">
             <svg aria-hidden="true" width="20" height="20" viewBox="0 0 18 18"><path d="M11 4L6 9l5 5"/></svg>
@@ -123,11 +124,12 @@
       </div>
       <div>
         <div class="month-grid weekday-names" aria-hidden="true">
-          <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+          <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span><span class="only-wide">Week</span>
         </div>
         <div id="month-days" class="month-grid" role="group" aria-labelledby="month-title"></div>
         <ul id="month-places" class="week-places"></ul>
       </div>
+      <div id="day-panel"><div id="day-scroll">
       <section id="day-detail" aria-label="Chosen day">
         <p id="day-hint" class="hint">Tap a day to see its shifts.</p>
         <div id="day-picked">
@@ -135,11 +137,17 @@
             <h2 id="day-title"></h2>
             <span id="day-note" class="muted"></span>
           </div>
+          <p id="day-total" class="muted only-wide"></p>
           <div id="day-before" class="soft"></div>
           <div id="day-shifts"></div>
           <button type="button" id="add-on-day"></button>
         </div>
       </section>
+      <section id="by-place" class="only-wide" aria-labelledby="by-place-title">
+        <h2 id="by-place-title">This month by workplace</h2>
+        <ul id="by-place-list"></ul>
+      </section>
+      </div></div>
     </div>
 
     <div id="list-view" class="view" hidden>
@@ -551,7 +559,8 @@
       <p id="update-text" role="status">New version ready</p>
       <button type="button" id="update-now">Update</button>
     </div>
-    <nav aria-label="Main">
+    <nav id="menu" aria-label="Main">
+      <div id="menu-name" class="only-wide"></div>
       <button type="button" data-tab="home-screen" aria-current="page">
         <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d="M3 9l7-6 7 6v8H3z"/></svg>Home
       </button>
@@ -560,6 +569,9 @@
       </button>
       <button type="button" data-tab="earnings-screen">
         <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d="M4 17v-5M10 17V4M16 17V9"/></svg>Earnings
+      </button>
+      <button type="button" id="menu-settings" class="only-wide">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d="M3 6h4M11 6h6M7 3.5v5M3 14h8M15 14h2M11 11.5v5"/></svg><span id="menu-avatar" class="avatar" aria-hidden="true" hidden></span>Settings
       </button>
     </nav>
   </div>
@@ -578,25 +590,26 @@
     </div>
   </dialog>
 
-  <script src="hours.js?v=32"></script>
-  <script src="week.js?v=32"></script>
-  <script src="month.js?v=32"></script>
-  <script src="limit.js?v=32"></script>
-  <script src="overlap.js?v=32"></script>
-  <script src="earnings.js?v=32"></script>
-  <script src="roster.js?v=32"></script>
-  <script src="install.js?v=32"></script>
-  <script src="screens.js?v=32"></script>
-  <script src="app.js?v=32"></script>
-  <script src="controls.js?v=32"></script>
-  <script src="shift-form.js?v=32"></script>
-  <script src="home.js?v=32"></script>
-  <script src="calendar.js?v=32"></script>
-  <script src="limit-screen.js?v=32"></script>
-  <script src="overlap-screen.js?v=32"></script>
-  <script src="earnings-screen.js?v=32"></script>
-  <script src="paste.js?v=32"></script>
-  <script src="install-screen.js?v=32"></script>
-  <script src="start.js?v=32"></script>
+  <script src="hours.js?v=33"></script>
+  <script src="week.js?v=33"></script>
+  <script src="month.js?v=33"></script>
+  <script src="limit.js?v=33"></script>
+  <script src="overlap.js?v=33"></script>
+  <script src="earnings.js?v=33"></script>
+  <script src="roster.js?v=33"></script>
+  <script src="install.js?v=33"></script>
+  <script src="screens.js?v=33"></script>
+  <script src="wide.js?v=33"></script>
+  <script src="app.js?v=33"></script>
+  <script src="controls.js?v=33"></script>
+  <script src="shift-form.js?v=33"></script>
+  <script src="home.js?v=33"></script>
+  <script src="calendar.js?v=33"></script>
+  <script src="limit-screen.js?v=33"></script>
+  <script src="overlap-screen.js?v=33"></script>
+  <script src="earnings-screen.js?v=33"></script>
+  <script src="paste.js?v=33"></script>
+  <script src="install-screen.js?v=33"></script>
+  <script src="start.js?v=33"></script>
 </body>
 </html>

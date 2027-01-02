@@ -34,7 +34,8 @@ function renderGreeting() {
   const signedIn = isSignedIn();
   const name = signedIn ? data.profile?.name : undefined;
   byId("app-name").classList.toggle("greets", Boolean(name));
-  byId("logo-rest").hidden = Boolean(name);
+  byId("logo-rest").hidden = Boolean(name) && !isWide(); // the menu has room for it
+  byId("home-title").hidden = Boolean(name);
   byId("greeting").hidden = !name;
   byId("greeting-name").textContent = name ?? "";
 
@@ -43,6 +44,14 @@ function renderGreeting() {
   button.textContent = name ? firstLetter(name) : "Settings";
   if (name) button.setAttribute("aria-label", `Settings, signed in as ${name}`);
   else button.removeAttribute("aria-label");
+
+  // The same button in the menu of a wide screen
+  const inMenu = byId("menu-settings");
+  inMenu.querySelector("svg").toggleAttribute("hidden", Boolean(name));
+  byId("menu-avatar").hidden = !name;
+  byId("menu-avatar").textContent = name ? firstLetter(name) : "";
+  if (name) inMenu.setAttribute("aria-label", button.getAttribute("aria-label"));
+  else inMenu.removeAttribute("aria-label");
 
   byId("brand").hidden = !signedIn;
   if (signedIn && !byId("brand-logo")) addBrandLogo();
@@ -83,6 +92,13 @@ function renderHome({ thisWeek }) {
   if (later.length === 0) byId("later-list").append(element("p", "No other shifts this week.", "hint"));
 }
 
+// With very large text the end goes to the next line.
+function bigTime(start, end) {
+  const time = element("span", "", "big-time");
+  time.append(`${start}-`, element("wbr"), end);
+  return time;
+}
+
 function nextCard(shift) {
   const { date, rosteredStart: start, rosteredEnd: end } = shift;
   const card = shiftButton(shift, "next-card");
@@ -93,7 +109,7 @@ function nextCard(shift) {
   );
   const bottom = element("span", "", "row");
   bottom.append(element("span", placeName(shift), "place"), element("span", shortMoney(payCents(shift)), "amount"));
-  card.append(top, element("span", `${start}-${end}`, "big-time"), bottom);
+  card.append(top, bigTime(start, end), bottom);
   if (endsNextDay(start, end)) card.append(element("span", "Ends the next day"));
   return card;
 }
@@ -206,7 +222,8 @@ function tellSaved(text, shifts = []) {
   }
 }
 
-byId("open-settings").addEventListener("click", () => openScreen("settings-screen"));
+byId("open-settings").addEventListener("click", () => openFromMenu("settings-screen"));
+byId("menu-settings").addEventListener("click", () => byId("open-settings").click());
 byId("open-workplaces").addEventListener("click", () => openScreen("workplaces-screen"));
 
 // The first time, the user adds a workplace and goes straight on to pasting.
