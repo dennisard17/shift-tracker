@@ -25,8 +25,16 @@
         document.documentElement.classList.add("opening");
       }
     } catch { /* no animation */ }
+    // Only where signing in works, see start.js. Keeps "osterin" and "Settings" away
+    // until home.js shows "Hello", so the name does not jump.
+    try {
+      if (["localhost", "127.0.0.1"].includes(location.hostname)
+        && localStorage.getItem("shift-tracker-login") && JSON.parse(localStorage.getItem("shift-tracker"))?.profile) {
+        document.documentElement.classList.add("greeting-soon");
+      }
+    } catch { /* home.js decides */ }
   </script>
-  <link rel="stylesheet" href="style.css?v=28">
+  <link rel="stylesheet" href="style.css?v=29">
 </head>
 <body>
   <div id="splash" aria-hidden="true"></div>
@@ -37,10 +45,11 @@
       <h1 id="app-name" tabindex="-1">
         <span class="only-read">Rosterin</span>
         <span aria-hidden="true"><svg id="logo" viewBox="46 38 92 113"><mask id="cut" maskUnits="userSpaceOnUse" x="40" y="30" width="110" height="130"><rect x="40" y="30" width="110" height="130" fill="#fff"/><rect x="-6" y="-6" width="70" height="41" rx="20.5" fill="#000" transform="translate(95 95) rotate(45)"/></mask><g class="top"><path fill="#FFC15E" d="M82 44a6 6 0 0 1 6-6h17a33 33 0 0 1 32.86 30H82z"/></g><g class="bowl"><path mask="url(#cut)" fill="#6ED3E8" d="M82 74h55.86A33 33 0 0 1 105 104H88a6 6 0 0 1-6-6z"/></g><g class="leg"><rect width="58" height="29" rx="14.5" fill="#B9E769" transform="translate(95 95) rotate(45)"/></g><g class="stem"><rect x="46" y="38" width="29" height="104" rx="13" fill="#FF9478"/></g></svg><span id="logo-rest">osterin</span></span>
+        <span id="greeting" hidden>Hello,&nbsp;<bdi id="greeting-name"></bdi></span>
       </h1>
       <button type="button" id="open-settings" class="pill">Settings</button>
     </header>
-    <script src="splash.js?v=28" async></script>
+    <script src="splash.js?v=29" async></script>
 
     <div id="overlap-now"></div>
     <div id="limit-over"></div>
@@ -80,6 +89,10 @@
     <div id="limit-now"></div>
 
     <footer>
+      <div id="brand" hidden>
+        <p id="brand-name"><span class="only-read">Rosterin</span></p>
+        <p class="soft">All your casual shifts in one place.</p>
+      </div>
       <p id="saved-where">Your data is saved only on this device.</p>
       <p>© 2026 ArdSolutions</p>
     </footer>
@@ -186,12 +199,21 @@
     <header class="screen-head"><button type="button" class="back" data-back>Back</button></header>
     <h1 class="title" tabindex="-1">Settings</h1>
     <div class="lines">
+      <div id="profile-card" class="card" hidden>
+        <span id="profile-avatar" class="avatar" aria-hidden="true"></span>
+        <p class="stack">
+          <strong id="profile-name" dir="auto"></strong>
+          <span id="profile-email"></span>
+          <span id="profile-sync" class="hint"></span>
+        </p>
+        <button type="button" id="edit-name"></button>
+      </div>
       <div id="account-row" hidden>
         <p class="stack">
-          <strong id="account-title"></strong>
-          <span id="account-hint" class="hint"></span>
+          <strong>Use on your laptop</strong>
+          <span class="hint">Saved only on this device for now</span>
         </p>
-        <button type="button" id="account-button"></button>
+        <button type="button" id="account-button">Sign in</button>
       </div>
       <button type="button" id="open-workplaces" class="link-row">Workplaces
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M7 4l5 5-5 5"/></svg>
@@ -200,6 +222,7 @@
         <span id="limit-state" class="muted"></span>
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M7 4l5 5-5 5"/></svg>
       </button>
+      <button type="button" id="sign-out" hidden>Sign out</button>
     </div>
     <p id="settings-note" class="saved-note" role="status"></p>
     <div id="version-area">
@@ -427,6 +450,20 @@
       <button type="button" id="other-email" class="quiet">Use another email</button>
     </div>
   </main>
+  <main id="name-screen" class="screen" hidden>
+    <form id="name-form" novalidate>
+      <header class="screen-head"><button type="button" id="name-back" class="back" data-back>Back</button></header>
+      <h1 id="name-title" class="title" tabindex="-1"></h1>
+      <p id="name-hint" class="soft">Other users cannot see it. You can change it anytime.</p>
+      <label>Your name
+        <input id="name-input" type="text" autocomplete="given-name" autocapitalize="words" spellcheck="false" dir="auto" aria-describedby="name-hint name-error">
+      </label>
+      <p id="name-error" class="error" role="alert"></p>
+      <div class="bottom-bar">
+        <button type="submit" id="name-save" class="primary big"></button>
+      </div>
+    </form>
+  </main>
   <main id="signed-in-screen" class="screen" hidden>
     <h1 class="title" tabindex="-1">You are all set</h1>
     <p class="soft">Sign in with the same email on your other devices to see your shifts.</p>
@@ -475,25 +512,25 @@
     </div>
   </dialog>
 
-  <script src="hours.js?v=28"></script>
-  <script src="week.js?v=28"></script>
-  <script src="month.js?v=28"></script>
-  <script src="limit.js?v=28"></script>
-  <script src="overlap.js?v=28"></script>
-  <script src="earnings.js?v=28"></script>
-  <script src="roster.js?v=28"></script>
-  <script src="install.js?v=28"></script>
-  <script src="screens.js?v=28"></script>
-  <script src="app.js?v=28"></script>
-  <script src="controls.js?v=28"></script>
-  <script src="shift-form.js?v=28"></script>
-  <script src="home.js?v=28"></script>
-  <script src="calendar.js?v=28"></script>
-  <script src="limit-screen.js?v=28"></script>
-  <script src="overlap-screen.js?v=28"></script>
-  <script src="earnings-screen.js?v=28"></script>
-  <script src="paste.js?v=28"></script>
-  <script src="install-screen.js?v=28"></script>
-  <script src="start.js?v=28"></script>
+  <script src="hours.js?v=29"></script>
+  <script src="week.js?v=29"></script>
+  <script src="month.js?v=29"></script>
+  <script src="limit.js?v=29"></script>
+  <script src="overlap.js?v=29"></script>
+  <script src="earnings.js?v=29"></script>
+  <script src="roster.js?v=29"></script>
+  <script src="install.js?v=29"></script>
+  <script src="screens.js?v=29"></script>
+  <script src="app.js?v=29"></script>
+  <script src="controls.js?v=29"></script>
+  <script src="shift-form.js?v=29"></script>
+  <script src="home.js?v=29"></script>
+  <script src="calendar.js?v=29"></script>
+  <script src="limit-screen.js?v=29"></script>
+  <script src="overlap-screen.js?v=29"></script>
+  <script src="earnings-screen.js?v=29"></script>
+  <script src="paste.js?v=29"></script>
+  <script src="install-screen.js?v=29"></script>
+  <script src="start.js?v=29"></script>
 </body>
 </html>

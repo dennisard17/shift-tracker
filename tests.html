@@ -14,17 +14,17 @@
   <p id="summary"></p>
   <ol id="results"></ol>
 
-  <script src="hours.js?v=28"></script>
-  <script src="week.js?v=28"></script>
-  <script src="month.js?v=28"></script>
-  <script src="limit.js?v=28"></script>
-  <script src="overlap.js?v=28"></script>
-  <script src="earnings.js?v=28"></script>
-  <script src="roster.js?v=28"></script>
-  <script src="install.js?v=28"></script>
-  <script src="sign-in.js?v=28"></script>
-  <script src="sync.js?v=28"></script>
-  <script src="sync-tests.js?v=28"></script>
+  <script src="hours.js?v=29"></script>
+  <script src="week.js?v=29"></script>
+  <script src="month.js?v=29"></script>
+  <script src="limit.js?v=29"></script>
+  <script src="overlap.js?v=29"></script>
+  <script src="earnings.js?v=29"></script>
+  <script src="roster.js?v=29"></script>
+  <script src="install.js?v=29"></script>
+  <script src="sign-in.js?v=29"></script>
+  <script src="sync.js?v=29"></script>
+  <script src="sync-tests.js?v=29"></script>
   <script>
     let failed = 0;
     let total = 0;
@@ -893,6 +893,18 @@
     }
 
     // Signing in, with a fake Supabase. Nothing is sent. Made-up emails only.
+    // ---------- The name of a signed-in user ----------
+    {
+      const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}";
+      const problems = (...names) => names.map((name) => nameProblem(cleanName(name)));
+      check("Name: empty, spaces and invisible characters", problems("", "   ", "\u200B\u200D", "\u3164", "\u2800", "\u202E \u2066", "\u00AD", "\uFE0F", "\n\t"), Array(9).fill("Enter a name."));
+      check("Name: any language", problems("Ana", "李小龍", "محمد", "ஜெயா", "Zoë", "O'Neil", "🦊", family, "1"), Array(9).fill(""));
+      check("Name: 40 and 41 letters", problems("x".repeat(40), "x".repeat(41), family.repeat(40), family.repeat(41), "  " + "é".repeat(40) + "  "), ["", "Use at most 40 characters.", "", "Use at most 40 characters.", ""]);
+      check("Name: one letter that is far too long for the database", problems("a" + "\u0301".repeat(2000)), ["Use at most 40 characters."]);
+      check("Name: cleaned", [cleanName("  Ana  Maria "), cleanName("Ana\nMaria"), cleanName("Ana\uD83D")], ["Ana  Maria", "Ana Maria", "Ana"]);
+      check("Name: the letter of the avatar", ["ana", "élodie", "李小龍", "محمد", `${family} family`, "🇮🇩 Ana", "\u200Bana", "ßa", "e\u0301a"].map(firstLetter), ["A", "É", "李", "م", family, "🇮🇩", "A", "S", "E\u0301"]);
+    }
+
     async function checkSignIn() {
       const A = "a@example.com", B = "b@example.com";
       const START = Date.parse("2027-01-22T12:00Z");

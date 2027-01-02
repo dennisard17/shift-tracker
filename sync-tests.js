@@ -6,16 +6,18 @@ const isoTime = (time) => new Date(time).toISOString();
 
 // Follows the same rules as supabase/migrations. All times come from world.time.
 function fakeDatabase(world) {
-  const tables = { workplaces: new Map(), shifts: new Map(), settings: new Map() };
+  const tables = { workplaces: new Map(), shifts: new Map(), settings: new Map(), profiles: new Map() };
   const keyOf = (row) => `${row.user_id} ${row.id ?? ""}`;
   const db = {
     tables,
     pageSize: 1000,
+    names: "fine", // or "missing": there is no table for names, or "read only"
     reads: 0,
     writes: [],
     live: (table) => [...tables[table].values()].filter((row) => row.deleted_at === null),
     async read(table, userId, after) {
       db.reads += 1;
+      if (table === "profiles" && db.names === "missing") throw Object.assign(new Error("No table"), { isNotAllowed: true });
       return structuredClone([...tables[table].values()]
         .filter((row) => row.user_id === userId)
         .filter((row) => !after || row.updated_at > after.at || (row.updated_at === after.at && row.id > after.id))
@@ -25,7 +27,9 @@ function fakeDatabase(world) {
     async write(table, rows) {
       db.writes.push([table, rows.length]);
       const refuse = () => { throw Object.assign(new Error("Refused"), { isRefused: true }); };
+      if (table === "profiles" && db.names !== "fine") throw Object.assign(new Error("Not allowed"), { isNotAllowed: true });
       for (const row of rows) { // all or nothing
+        if (table === "profiles" && (row.name === "" || [...row.name].length > 2000)) refuse();
         if (table === "workplaces" && row.name.length > 200) refuse();
         if (table === "shifts" && !tables.workplaces.has(`${row.user_id} ${row.workplace_id}`)) refuse();
       }
@@ -71,7 +75,9 @@ function fakeDevice(world, db, data, { userId = "user-a", skew = 0 } = {}) {
       ...old, [table]: old[table].map((item) => (item.id === id ? { ...item, ...changes } : item)),
     })),
     remove: (table, id) => device.save((old) => ({ ...old, [table]: old[table].filter((item) => item.id !== id) })),
-    sync(options) {
+    setName: (name) => device.save((old) => ({ ...old, profile: { name } })),
+    get name() { return device.data.profile?.name; },
+    get api() {
       const request = (run) => async (...values) => {
         if (!device.isOnline) throw new Error("No internet");
         await device.trouble("before", ...values);
@@ -79,13 +85,15 @@ function fakeDevice(world, db, data, { userId = "user-a", skew = 0 } = {}) {
         await device.trouble("after", ...values);
         return result;
       };
-      const api = {
+      return {
         serverTime: request(async () => isoTime(world.time)),
         read: request((table, after) => db.read(table, userId, after)),
         write: request((table, rows) => db.write(table, rows)),
       };
-      return syncOnce({ api, store: device.store, userId, now: device.now, ...options });
     },
+    sync: (options) => syncOnce({ api: device.api, store: device.store, userId, now: device.now, ...options }),
+    // Whether the app asks for a name. Never if it is not certain.
+    asksName: () => isNameless({ api: device.api, store: device.store, userId }).catch(() => false),
     trySync: (options) => device.sync(options).then(() => true, () => false),
     shiftIds: () => device.data.shifts.map(({ id }) => id).sort(),
   };
@@ -104,10 +112,11 @@ const sampleData = (workplaces, shifts, limit = null) => ({ version: 5, workplac
 const sampleLimit = (hours) => ({ isOn: true, hours, ranges: [] });
 
 // What a user sees, in a fixed order.
-const shownData = ({ workplaces, shifts, limit }) => JSON.stringify([
+const shownData = ({ workplaces, shifts, limit, profile }) => JSON.stringify([
   [...workplaces].sort((a, b) => (a.id < b.id ? -1 : 1)).map((item) => Object.values(toColumns("workplaces", item))),
   [...shifts].sort((a, b) => (a.id < b.id ? -1 : 1)).map((item) => [item.id, ...Object.values(toColumns("shifts", item))]),
   limit,
+  profile?.name,
 ]);
 
 // Two devices that are in sync with w1 and s1.
@@ -460,16 +469,16 @@ async function checkSync(check) {
       const mayGo = await askToLeave({
         countUnsent: () => countWaiting(device.data),
         send: (options) => device.trySync(options),
-        ask: async ({ text, yes }) => {
-          questions.push(`${text} [${yes}]`);
+        ask: async ({ text, yes, no, main }) => {
+          questions.push(`${text} [${main === "no" ? `${yes}] main: [${no}` : yes}]`);
           return answers.shift();
         },
       });
       return [mayGo, questions];
     };
     const normal = "Your shifts stay online. They will be removed from this device. [Sign out]";
-    const one = "1 change is not online yet. If you sign out now, you lose it. [Sign out anyway]";
-    const two = "2 changes are not online yet. If you sign out now, you lose them. [Sign out anyway]";
+    const one = "1 change is not online yet. If you sign out now, you lose it. [Sign out anyway] main: [Stay signed in]";
+    const two = "2 changes are not online yet. If you sign out now, you lose them. [Sign out anyway] main: [Stay signed in]";
     const { db, phone, laptop, later, syncAll } = await twoDevices();
     check("Sign out: stay signed in", await leave(phone, false), [false, [normal]]);
     later();
@@ -513,6 +522,95 @@ async function checkSync(check) {
     check("Saving an open form for a shift that was deleted brings it back", laptop.shiftIds(), ["s1", "s2", "s3"]);
   }
 
+  { // The name
+    const { world, db, phone, laptop, later, syncAll } = await twoDevices();
+    check("Name: asked once per account", [await phone.asksName(), phone.name], [true, undefined]);
+    later();
+    phone.setName("Ana");
+    check("Name: closing the app before it is sent does not ask again", [await phone.asksName(), countWaiting(phone.data)], [false, 1]);
+    check("Name: another device asks as long as nobody else can know it", await laptop.asksName(), true);
+    await phone.sync();
+    check("Name: the second device is not asked", [await laptop.asksName(), laptop.name, countWaiting(phone.data)], [false, "Ana", 0]);
+
+    phone.isOnline = false;
+    laptop.isOnline = false;
+    later();
+    phone.setName("Ana from the phone");
+    later();
+    laptop.setName("Ana from the laptop");
+    check("Name: changed without internet", [await phone.trySync(), phone.name, countWaiting(phone.data)], [false, "Ana from the phone", 1]);
+    phone.isOnline = true;
+    laptop.isOnline = true;
+    later();
+    await laptop.sync();
+    await syncAll();
+    check("Name: changed offline on both, the last one wins", [phone.name, laptop.name, countWaiting(phone.data)], ["Ana from the laptop", "Ana from the laptop", 0]);
+
+    const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}".repeat(40);
+    for (const name of [family, `a${"\u0301".repeat(1999)}`]) {
+      later();
+      phone.setName(name);
+      await syncAll();
+      check("Name: what the app accepts is never refused", [nameProblem(name), laptop.name === name, countWaiting(phone.data)], ["", true, 0]);
+    }
+
+    const tablet = fakeDevice(world, db, null);
+    tablet.start();
+    tablet.isOnline = false;
+    check("Name: without internet the app does not ask", await tablet.asksName(), false);
+    tablet.isOnline = true;
+    const { read } = db;
+    for (const answer of [null, "<h1>Wi-Fi</h1>", [{ user_id: "user-b", name: "Ben" }]]) {
+      db.read = async (table, ...rest) => (table === "profiles" ? answer : read(table, ...rest));
+      check("Name: a strange answer asks nothing and the shifts still arrive",
+        [await tablet.asksName(), await tablet.trySync(), tablet.shiftIds(), tablet.name], [false, true, ["s1"], undefined]);
+    }
+    db.read = read;
+    check("Name: and then it is there", [await tablet.asksName(), tablet.name], [false, phone.name]);
+
+    const ended = tablet.data; // the login ended by itself
+    check("Name: a name with shifts belongs to its account", isOfAnotherUser(ended, "user-b"), true);
+    const onlyName = { ...sampleData([], []), profile: ended.profile, sync: { ...ended.sync, waiting: { ...ended.sync.waiting, profiles: { name: CHANGED } } } };
+    check("Name: alone it does not stop another account, and it goes away",
+      [isOfAnotherUser(onlyName, "user-b"), startSync(onlyName, "user-b", 1).profile, countWaiting(startSync(onlyName, "user-b", 1))], [false, undefined, 0]);
+  }
+
+  { // No table for names, or no right to use it
+    const { db, phone, laptop, later } = await twoDevices();
+    db.names = "missing";
+    later();
+    phone.add("shifts", sampleShift("s2", "w1", { date: "2027-01-26" }));
+    check("No table for names: the shifts sync and nobody is asked",
+      [await phone.asksName(), await phone.sync(), await laptop.trySync(), laptop.shiftIds(), phone.data.sync.hasNames, countWaiting(phone.data)],
+      [false, { refused: 0 }, true, ["s1", "s2"], false, 0]);
+    phone.setName("Ana");
+    later();
+    phone.edit("shifts", "s1", { breakMinutes: 5 });
+    check("No table for names: a waiting name is kept and does not stop the shifts",
+      [await phone.sync(), phone.name, countWaiting(phone.data), await laptop.trySync(), shiftOn(laptop, "s1").breakMinutes], [{ refused: 1 }, "Ana", 1, true, 5]);
+    db.names = "read only";
+    later();
+    phone.edit("shifts", "s1", { breakMinutes: 6 });
+    check("A name that is refused does not stop the shifts",
+      [await phone.sync(), countWaiting(phone.data), await laptop.trySync(), shiftOn(laptop, "s1").breakMinutes], [{ refused: 1 }, 1, true, 6]);
+    db.names = "fine";
+    later();
+    check("When the table is there, the name is sent",
+      [await phone.sync(), countWaiting(phone.data), await laptop.trySync(), laptop.name], [{ refused: 0 }, 0, true, "Ana"]);
+  }
+
+  { // A device that synced before names existed
+    const { phone, laptop, later, syncAll } = await twoDevices();
+    const old = phone.data;
+    for (const part of ["times", "waiting", "gone", "cursors"]) delete old.sync[part].profiles;
+    phone.text = JSON.stringify(old);
+    check("Notes from before names existed can be read", [countWaiting(phone.data), isOfAnotherUser(phone.data, "user-b")], [0, true]);
+    later();
+    phone.setName("Ana");
+    await syncAll();
+    check("Names also work after that", [laptop.name, countWaiting(phone.data)], ["Ana", 0]);
+  }
+
   const problem = await findRandomProblem(1, 150);
   check("Random changes on two devices, 150 times", problem, null);
 }
@@ -554,6 +652,7 @@ async function randomRun(seed) {
   const NAMES = ["Example Cafe", "Example Bar", "Example Hotel", "Example Shop"];
   const lastAct = new Map(); // shift id: { time, slot } or { time, slot: null } if deleted
   const allSlots = new Map(); // slot: ids of all shifts that ever had it
+  let lastName; // what the user typed last, on any device
   let count = 0;
   const newIdFor = (letter) => { count += 1; return `${letter}${below(1000)}-${count}`; };
 
@@ -603,8 +702,12 @@ async function randomRun(seed) {
     } else if (kind < 0.95) {
       saveOn(device, (old) => ({ ...old, shifts: old.shifts.filter(({ id }) => id !== shift.id) }));
       lastAct.set(shift.id, { time: world.time, slot: null });
-    } else {
+    } else if (kind < 0.975 || !data.sync) {
       saveOn(device, (old) => ({ ...old, limit: sampleLimit(below(100)) }));
+    } else {
+      count += 1;
+      lastName = `Ana ${count}`;
+      device.setName(lastName);
     }
   };
 
@@ -649,6 +752,7 @@ async function randomRun(seed) {
   const [a, b] = devices.map(({ data }) => data);
   if (shownData(a) !== shownData(b)) return `the devices are different: ${shownData(a)} and ${shownData(b)}`;
   if (countWaiting(a) + countWaiting(b) > 0) return "something still waits";
+  if (a.profile?.name !== lastName) return `the name is ${a.profile?.name}, but the user typed ${lastName} last`;
   const live = new Map(a.shifts.map((shift) => [shift.id, shift]));
   if (new Set(a.shifts.map((shift) => slotOf(a, shift))).size !== live.size) return "a duplicate is left";
   if (new Set(a.workplaces.map(nameKey)).size !== a.workplaces.length) return "a workplace is there twice";

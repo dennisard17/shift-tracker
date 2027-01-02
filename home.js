@@ -16,7 +16,55 @@ function shiftButton(shift, className) {
 
 const placeName = (shift) => findWorkplace(shift.workplaceId)?.name ?? "Unknown workplace";
 
+// ---------- Who is signed in ----------
+
+// False if config.local.js is missing, see start.js.
+let canSignIn = isLocalAddress(location.hostname);
+
+function isSignedIn() {
+  try {
+    return canSignIn && Boolean(JSON.parse(localStorage.getItem(LOGIN_KEY))?.user?.id);
+  } catch {
+    return false;
+  }
+}
+
+// Reads only what is saved on the device, so the greeting is there from the start.
+function renderGreeting() {
+  const signedIn = isSignedIn();
+  const name = signedIn ? data.profile?.name : undefined;
+  byId("app-name").classList.toggle("greets", Boolean(name));
+  byId("logo-rest").hidden = Boolean(name);
+  byId("greeting").hidden = !name;
+  byId("greeting-name").textContent = name ?? "";
+
+  const button = byId("open-settings");
+  button.className = name ? "avatar" : "pill";
+  button.textContent = name ? firstLetter(name) : "Settings";
+  if (name) button.setAttribute("aria-label", `Settings, signed in as ${name}`);
+  else button.removeAttribute("aria-label");
+
+  byId("brand").hidden = !signedIn;
+  if (signedIn && !byId("brand-logo")) addBrandLogo();
+  document.documentElement.classList.remove("greeting-soon");
+}
+
+// The full name below home. Every copy of the logo needs its own mask id.
+function addBrandLogo() {
+  const copy = byId("logo").cloneNode(true);
+  copy.id = "brand-logo";
+  copy.querySelector("mask").id = "brand-cut";
+  copy.querySelector("[mask]").setAttribute("mask", "url(#brand-cut)");
+  const picture = element("span");
+  picture.setAttribute("aria-hidden", "true");
+  picture.append(copy, "osterin");
+  byId("brand-name").append(picture);
+}
+
+// ---------- The home screen ----------
+
 function renderHome({ thisWeek }) {
+  renderGreeting();
   const { next, later } = homeShifts(data.shifts);
   byId("next-shift").replaceChildren(next ? nextCard(next) : noNextCard());
 

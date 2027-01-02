@@ -4,7 +4,6 @@
 //
 // Never log or show an email, a code, a session or the text of an error.
 
-const LOGIN_KEY = "shift-tracker-login"; // written by supabase-js
 const WAITING_KEY = "shift-tracker-sign-in"; // the code screen is open: { email, sentAt }
 const SEND_EVERY = 60 * 1000;
 const CODE_LASTS = 60 * 60 * 1000;

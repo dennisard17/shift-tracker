@@ -70,7 +70,7 @@
     await Promise.all([
       play(glow, [{ opacity: 0.85 }, { opacity: 0 }], move),
       play(splash, [{ backgroundColor: getComputedStyle(splash).backgroundColor }, { backgroundColor: "transparent" }], move),
-      play(document.getElementById("logo-rest"), [{ opacity: 0, transform: "translateX(-8px)" }, { opacity: 1, transform: "none" }], move),
+      ...["logo-rest", "greeting"].map((id) => play(document.getElementById(id), [{ opacity: 0, transform: "translateX(-8px)" }, { opacity: 1, transform: "none" }], move)),
       play(big, [{ transform: "none" }, { transform: target }], move),
     ]);
   };

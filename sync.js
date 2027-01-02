@@ -16,8 +16,11 @@ const MOST_ROUNDS = 6;
 
 // Workplaces come first when sending, because a shift needs its workplace. They
 // come last when reading, so a new shift never arrives without its workplace.
-const SYNC_TABLES = ["workplaces", "shifts", "settings"];
-const LIMIT_ID = "limit"; // the only item in settings
+const SYNC_TABLES = ["workplaces", "shifts", "settings", "profiles"];
+const SHIFT_TABLES = ["workplaces", "shifts", "settings"]; // the shifts never wait for the name
+// These have one row per user, so the row has no id. This is the id of the item here.
+const ONLY_ITEM = { settings: "limit", profiles: "name" };
+const idOf = (table, row) => ONLY_ITEM[table] ?? row.id;
 
 // Why an item waits. No mark: this version was read back from the database.
 const NEVER_SENT = 1;
@@ -32,6 +35,8 @@ const CHANGED = 3; // it is online, but with an older version
 // gone: deleted items that the database does not know about yet
 // cursors: how far this device has read
 // formerPlaces: deleted workplaces, for shifts that still point to them
+// hasNames: false if the database has no usable table for names, undefined before
+//   this was asked
 // offset: how much the clock of the database is ahead of this device
 const perTable = (value) => Object.fromEntries(SYNC_TABLES.map((table) => [table, value()]));
 const emptySync = (userId) => ({
@@ -45,17 +50,24 @@ const emptySync = (userId) => ({
   isComplete: false, // true after everything was read once
 });
 
-const itemsOf = (data, table) => new Map(
-  table === "settings"
-    ? (data.limit ? [[LIMIT_ID, data.limit]] : [])
-    : data[table].map((item) => [item.id, item])
-);
+// Devices that synced before names existed have no notes about them yet.
+function completeNotes(sync) {
+  const empty = emptySync(sync.userId);
+  for (const part of ["times", "waiting", "gone", "cursors"]) sync[part] = { ...empty[part], ...sync[part] };
+  return sync;
+}
+
+function itemsOf(data, table) {
+  const only = { settings: data.limit, profiles: data.profile };
+  if (table in only) return new Map(only[table] ? [[ONLY_ITEM[table], only[table]]] : []);
+  return new Map(data[table].map((item) => [item.id, item]));
+}
 
 // Calls change with a copy that is easy to edit, and returns the new data. The
 // old data stays as it is.
 function editData(data, change) {
   const draft = {
-    sync: structuredClone(data.sync),
+    sync: completeNotes(structuredClone(data.sync)),
     items: Object.fromEntries(SYNC_TABLES.map((table) => [table, itemsOf(data, table)])),
   };
   change(draft);
@@ -63,7 +75,8 @@ function editData(data, change) {
     ...data,
     workplaces: [...draft.items.workplaces.values()],
     shifts: [...draft.items.shifts.values()],
-    limit: draft.items.settings.get(LIMIT_ID) ?? null,
+    limit: draft.items.settings.get(ONLY_ITEM.settings) ?? null,
+    profile: draft.items.profiles.get(ONLY_ITEM.profiles), // undefined is not saved
     sync: draft.sync,
   };
 }
@@ -107,7 +120,7 @@ function recordChanges(saved, before, after, now) {
         if (JSON.stringify(item) === JSON.stringify(old.get(id))) continue;
         putItem(draft, table, id, item, timeOfUser(draft, table, id, now));
       }
-      if (table === "settings") continue; // a limit can be off, but never deleted
+      if (table in ONLY_ITEM) continue; // a limit can be off and a name changed, never deleted
       for (const id of old.keys()) {
         if (changed.has(id) || !draft.items[table].has(id)) continue;
         putItem(draft, table, id, null, timeOfUser(draft, table, id, now));
@@ -116,21 +129,23 @@ function recordChanges(saved, before, after, now) {
   });
 }
 
-const hasContent = (data) =>
-  Boolean(data) && (data.workplaces.length > 0 || data.shifts.length > 0 || Boolean(data.limit) || countWaiting(data) > 0);
+// A name alone does not count: then another account may use this device.
+const hasContent = (data) => Boolean(data)
+  && (data.workplaces.length > 0 || data.shifts.length > 0 || Boolean(data.limit) || countWaiting(data, SHIFT_TABLES) > 0);
 
 const isOfAnotherUser = (data, userId) =>
   Boolean(data?.sync) && data.sync.userId !== userId && hasContent(data);
 
 // How many changes are not proven online.
-const countWaiting = (data) => (data?.sync
-  ? SYNC_TABLES.reduce((count, table) => count + Object.keys(data.sync.waiting[table]).length, 0)
+const countWaiting = (data, tables = SYNC_TABLES) => (data?.sync
+  ? tables.reduce((count, table) => count + Object.keys(data.sync.waiting[table] ?? {}).length, 0)
   : 0);
 
 // The data of a device that signs in for the first time. Everything waits. The
-// limit gets a very old time, so one that is already online wins.
+// limit gets a very old time, so one that is already online wins. A name that is
+// here belongs to an earlier account.
 function startSync(data, userId, now) {
-  return editData({ ...data, sync: emptySync(userId) }, (draft) => {
+  return editData({ ...data, profile: undefined, sync: emptySync(userId) }, (draft) => {
     for (const table of SYNC_TABLES) {
       for (const [id, item] of draft.items[table]) putItem(draft, table, id, item, table === "settings" ? 1 : now);
     }
@@ -167,9 +182,10 @@ const COLUMNS = {
     limit_is_on: isEmptyOr((value) => typeof value === "boolean"), limit_hours: isEmptyOr(isNumber),
     limit_ranges: Array.isArray,
   },
+  profiles: { name: isText },
 };
 const columnsToRead = (table) => [
-  "user_id", ...(table === "settings" ? [] : ["id"]), ...Object.keys(COLUMNS[table]),
+  "user_id", ...(table in ONLY_ITEM ? [] : ["id"]), ...Object.keys(COLUMNS[table]),
   "changed_at", "updated_at", "deleted_at",
 ].join(",");
 
@@ -188,6 +204,7 @@ function toColumns(table, item) {
       actual_end: item.actualEnd || null, break_minutes: item.breakMinutes, rate: item.rate,
     };
   }
+  if (table === "profiles") return { name: item.name };
   return { limit_is_on: item.isOn, limit_hours: item.hours ?? null, limit_ranges: item.ranges ?? [] };
 }
 
@@ -208,17 +225,20 @@ function fromRow(table, row) {
       ...(row.actual_end && { actualEnd: row.actual_end }),
     };
   }
+  if (table === "profiles") return { name: row.name };
   return { isOn: row.limit_is_on, hours: row.limit_hours, ranges: row.limit_ranges };
 }
 
 // Throws if one row is not as expected. Then nothing of the answer is used.
 function checkRows(rows, table, userId) {
   const isFine = (row) => row?.user_id === userId
-    && (table === "settings" || isText(row.id))
+    && (table in ONLY_ITEM || isText(row.id))
     && Object.entries(COLUMNS[table]).every(([name, test]) => test(row[name]))
     && Number.isFinite(Date.parse(row.changed_at)) && Number.isFinite(Date.parse(row.updated_at))
     && (row.deleted_at === null || isText(row.deleted_at));
-  if (!Array.isArray(rows) || !rows.every(isFine)) throw new Error("Unexpected answer");
+  if (!Array.isArray(rows) || !rows.every(isFine)) {
+    throw Object.assign(new Error("Unexpected answer"), { isBadAnswer: true });
+  }
   return rows;
 }
 
@@ -230,7 +250,7 @@ function rowsToSend({ sync, ...data }, table) {
     const changedAt = new Date(sync.times[table][id]).toISOString();
     return {
       user_id: sync.userId,
-      ...(table !== "settings" && { id }),
+      ...(!(table in ONLY_ITEM) && { id }),
       ...toColumns(table, item ?? sync.gone[table][id]),
       changed_at: changedAt,
       deleted_at: item ? null : changedAt,
@@ -251,14 +271,14 @@ function markSending({ sync }, now) {
 
 // ---------- Reading ----------
 
-// Puts online rows in the draft. rows: { workplaces, shifts, settings }. isFull
-// means that rows holds everything that is online.
+// Puts online rows in the draft. rows has a list for each table that was read.
+// isFull means that rows holds everything that is online.
 function applyRows(draft, rows, isFull) {
   const { sync, items } = draft;
-  for (const table of SYNC_TABLES) {
+  for (const table of Object.keys(rows)) {
     const [times, waiting, gone] = [sync.times[table], sync.waiting[table], sync.gone[table]];
     for (const row of rows[table]) {
-      const id = table === "settings" ? LIMIT_ID : row.id;
+      const id = idOf(table, row);
       const time = Date.parse(row.changed_at);
       if (table === "settings" && row.limit_is_on === null) continue; // never set up
       if (time < times[id]) { // this device has a newer version, and keeps its mark
@@ -279,7 +299,7 @@ function applyRows(draft, rows, isFull) {
     }
     if (!isFull) continue;
     // Something on this device is not online after all: send it again, never remove it.
-    const online = new Set(rows[table].map((row) => (table === "settings" ? LIMIT_ID : row.id)));
+    const online = new Set(rows[table].map((row) => idOf(table, row)));
     for (const id of items[table].keys()) {
       if (!online.has(id)) waiting[id] ??= MAYBE_SENT;
     }
@@ -290,16 +310,44 @@ function applyRows(draft, rows, isFull) {
 // database decides how long a page is.
 async function readTable(api, table, cursor, userId) {
   const rows = [];
-  let after = cursor && { at: new Date(Date.parse(cursor) - READ_AGAIN).toISOString(), id: "" };
+  let after = cursor && !(table in ONLY_ITEM) && { at: new Date(Date.parse(cursor) - READ_AGAIN).toISOString(), id: "" };
   while (true) {
     const page = checkRows(await api.read(table, after), table, userId);
     rows.push(...page);
-    if (page.length === 0 || table === "settings") break;
+    if (page.length === 0 || table in ONLY_ITEM) break;
     const last = { at: page.at(-1).updated_at, id: page.at(-1).id };
     if (last.at === after?.at && last.id === after?.id) throw new Error("Unexpected answer");
     after = last;
   }
   return rows;
+}
+
+// The table for names is allowed to fail, because shifts are more important. rows
+// is null if it cannot be used now. hasNames is false if there is no such table or
+// if it refuses this user. Throws if there is no answer.
+async function readNames(api, userId) {
+  try {
+    return { rows: await readTable(api, "profiles", null, userId), hasNames: true };
+  } catch (error) {
+    if (error.isNotAllowed) return { rows: null, hasNames: false };
+    if (error.isBadAnswer) return { rows: null, hasNames: undefined };
+    throw error;
+  }
+}
+
+function applyNames(draft, { rows, hasNames }) {
+  if (hasNames !== undefined) draft.sync.hasNames = hasNames;
+  if (rows) applyRows(draft, { profiles: rows }, true);
+}
+
+// Asks only for the name. Returns true if it is certain that the account has none.
+async function isNameless({ api, store, userId }) {
+  const names = await readNames(api, userId);
+  const data = store.update((old) => {
+    if (old?.sync?.userId !== userId) throw new Error("Signed out");
+    return editData(old, (draft) => applyNames(draft, names));
+  });
+  return names.rows !== null && !data.profile;
 }
 
 // ---------- Combining ----------
@@ -392,6 +440,7 @@ async function sendRows(api, table, rows) {
     try {
       await api.write(table, part);
     } catch (error) {
+      if (table === "profiles" && error.isNotAllowed) return rows;
       if (!error.isRefused) throw error;
       const half = Math.ceil(part.length / 2);
       if (part.length === 1) refused.push(part[0]);
@@ -421,29 +470,35 @@ async function syncOnce({ api, store, userId, now = Date.now, isFull = false }) 
   });
 
   const refused = new Map(); // table and id: the refused version
-  const isRefused = (table, row) => refused.get(`${table} ${row.id ?? LIMIT_ID}`) === row.changed_at;
+  const isRefused = (table, row) => refused.get(`${table} ${idOf(table, row)}`) === row.changed_at;
   const waitingRows = (data, table) => rowsToSend(data, table).filter((row) => !isRefused(table, row));
 
   for (let round = 1; ; round += 1) {
     const { cursors, isComplete } = store.read().sync;
     const readsAll = !isComplete || (isFull && round === 1);
     const rows = {};
+    const names = await readNames(api, userId);
     for (const table of ["shifts", "workplaces", "settings"]) {
       rows[table] = await readTable(api, table, readsAll ? null : cursors[table], userId);
     }
     const data = update((draft) => {
       applyRows(draft, rows, readsAll);
-      for (const table of SYNC_TABLES) draft.sync.cursors[table] = rows[table].at(-1)?.updated_at ?? draft.sync.cursors[table];
+      applyNames(draft, names);
+      for (const table of SHIFT_TABLES) draft.sync.cursors[table] = rows[table].at(-1)?.updated_at ?? draft.sync.cursors[table];
       draft.sync.isComplete = true;
       combine(draft);
     });
-    if (round === MOST_ROUNDS || SYNC_TABLES.every((table) => waitingRows(data, table).length === 0)) break;
+    const tables = names.rows ? SYNC_TABLES : SHIFT_TABLES;
+    if (round === MOST_ROUNDS || tables.every((table) => waitingRows(data, table).length === 0)) {
+      if (names.hasNames === false) for (const row of waitingRows(data, "profiles")) refused.set("profiles", row.changed_at);
+      break;
+    }
 
     const sending = update((draft) => markSending(draft, onlineNow()));
-    for (const table of SYNC_TABLES) {
+    for (const table of tables) {
       const rows = await sendRows(api, table, waitingRows(sending, table));
       if (rows.length === 0) continue;
-      for (const row of rows) refused.set(`${table} ${row.id ?? LIMIT_ID}`, row.changed_at);
+      for (const row of rows) refused.set(`${table} ${idOf(table, row)}`, row.changed_at);
       update((draft) => forgetRefusedDeletions(draft, table, rows));
     }
   }
@@ -473,6 +528,7 @@ async function askToLeave({ countUnsent, send, ask }) {
       ? "1 change is not online yet. If you sign out now, you lose it."
       : `${count} changes are not online yet. If you sign out now, you lose them.`,
     yes: "Sign out anyway",
+    main: "no",
   });
 }
 
@@ -485,18 +541,20 @@ function createSyncApi(client, userId) {
     // 22 and 23: a value or a rule of a table. Any other error is about everything.
     throw Object.assign(new Error("Request failed"), {
       isRefused: status >= 400 && status < 500 && /^2[23]/.test(error.code ?? ""),
+      // PGRST20 and 42: the table or a column is not there, or no right to use it
+      isNotAllowed: status >= 400 && status < 500 && /^(PGRST20|42)/.test(error.code ?? ""),
     });
   };
   return {
     serverTime: async () => answer(await client.rpc("server_time")),
     async read(table, after) {
       let request = client.from(table).select(columnsToRead(table)).eq("user_id", userId);
-      if (table === "settings") return answer(await request);
+      if (table in ONLY_ITEM) return answer(await request);
       if (after) request = request.or(`updated_at.gt."${after.at}",and(updated_at.eq."${after.at}",id.gt."${after.id}")`);
       return answer(await request.order("updated_at").order("id"));
     },
     async write(table, rows) {
-      const onConflict = table === "settings" ? "user_id" : "user_id,id";
+      const onConflict = table in ONLY_ITEM ? "user_id" : "user_id,id";
       answer(await client.from(table).upsert(rows, { onConflict }));
     },
   };

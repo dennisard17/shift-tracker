@@ -30,7 +30,8 @@ function loadFile(address) {
   });
 }
 
-// Only on this computer for now. The live site asks for none of these files. Without a filled-in config.local.js there is no sign-in.
+// Only on this computer for now. The live site asks for none of these files.
+// Without a filled-in config.local.js there is no sign-in.
 async function startSignIn() {
   if (!isLocalAddress(location.hostname)) return;
   try {
@@ -40,6 +41,10 @@ async function startSignIn() {
     await loadFile(`sync.js?v=${appVersion}`);
     await loadFile(`sync-screen.js?v=${appVersion}`);
     await loadFile(`sign-in-screen.js?v=${appVersion}`);
-  } catch { /* the app works without it */ }
+  } catch { /* the app works without it */
+  } finally {
+    canSignIn = typeof signIn !== "undefined";
+    renderGreeting();
+  }
 }
 startSignIn();
