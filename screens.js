@@ -185,8 +185,9 @@ let cancelQuestion = null; // answers "no" to the open question
 
 // Shows a question and waits for the answer: true for yes, false for no.
 // Without a "no" text it is a simple message with one button.
+// The yes button is the main one, unless main is "no".
 // With showRateChoice it also shows which shifts should get a new rate.
-function ask({ title, text, yes, no, showRateChoice = false }) {
+function ask({ title, text, yes, no, main = "yes", showRateChoice = false }) {
   const dialog = byId("ask-dialog");
   byId("ask-title").textContent = title;
   byId("ask-text").textContent = text;
@@ -195,7 +196,12 @@ function ask({ title, text, yes, no, showRateChoice = false }) {
   byId("ask-no").hidden = !no;
   byId("rate-choice").hidden = !showRateChoice;
   byId("rate-later").checked = true;
+  const [quietButton, mainButton] = main === "no" ? [byId("ask-yes"), byId("ask-no")] : [byId("ask-no"), byId("ask-yes")];
+  quietButton.classList.remove("primary");
+  mainButton.classList.add("primary");
+  quietButton.after(mainButton);
   dialog.showModal();
+  if (main === "no") mainButton.focus(); // never the button that loses something
   return new Promise((resolve) => {
     // Answer right away on the click. The dialog's own "close" event can come
     // late and mix up the answers of two questions.

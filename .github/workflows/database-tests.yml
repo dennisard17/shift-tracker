@@ -42,3 +42,10 @@ jobs:
           eval "$(supabase status -o env 2>/dev/null | grep -E '^(API_URL|ANON_KEY)=')"
           export API_URL ANON_KEY
           node supabase/tests/sync_check.cjs
+          # Names are refused, and then there is no table for them at all.
+          database() { docker exec "$(docker ps --quiet --filter name=supabase_db_)" psql -U postgres -v ON_ERROR_STOP=1 -c "$1"; }
+          database "revoke all on public.profiles from authenticated"
+          node supabase/tests/sync_check.cjs no-names
+          database "drop table public.profiles; notify pgrst, 'reload schema'"
+          sleep 3
+          node supabase/tests/sync_check.cjs no-names

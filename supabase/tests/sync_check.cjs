@@ -1,6 +1,7 @@
 // Runs the real sync.js and supabase-js against a real Supabase that exists only
 // during this run on GitHub. tests.html tests the rules, this tests the requests.
 //   API_URL=… ANON_KEY=… node supabase/tests/sync_check.cjs
+// With "no-names" it expects that the table for names cannot be used.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -11,8 +12,8 @@ const load = (file) => fs.readFileSync(path.join(root, file), "utf8");
 vm.runInThisContext(load("lib/supabase.js")); // makes the global supabase, as in a browser
 const { createClient } = globalThis.supabase;
 vm.runInThisContext(`${load("sync.js")}
-  globalThis.rules = { startSync, recordChanges, syncOnce, createSyncApi, countWaiting };`);
-const { startSync, recordChanges, syncOnce, createSyncApi, countWaiting } = globalThis.rules;
+  globalThis.rules = { startSync, recordChanges, syncOnce, createSyncApi, countWaiting, isNameless };`);
+const { isNameless, startSync, recordChanges, syncOnce, createSyncApi, countWaiting } = globalThis.rules;
 
 const { API_URL, ANON_KEY } = process.env;
 if (!/^http:\/\/(127\.0\.0\.1|localhost):/.test(API_URL ?? "")) throw new Error("Only for a local Supabase");
@@ -34,6 +35,7 @@ function createDevice({ client, userId }, start) {
     save(changes) {
       device.data = recordChanges(device.data, device.data, { ...device.data, ...changes }, Date.now() + device.data.sync.offset);
     },
+    asksName: () => isNameless({ api: createSyncApi(client, userId), store: device.store, userId }),
     sync: (options) => syncOnce({ api: createSyncApi(client, userId), store: device.store, userId, ...options }),
   };
   return device;
@@ -79,6 +81,18 @@ async function main() {
   }
   console.log("ok: edit and delete, the last change wins");
 
+  assert.equal(await phone.asksName(), true);
+  // 40 family emoji, and one letter with as many marks as the app allows
+  const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}";
+  for (const name of ["Ana", family.repeat(40), `a${"\u0301".repeat(1999)}`]) {
+    phone.save({ profile: { name } });
+    assert.deepEqual(await phone.sync(), { refused: 0 });
+    assert.equal(countWaiting(phone.data), 0);
+    assert.equal(await laptop.asksName(), false);
+    assert.equal(laptop.data.profile.name, name);
+  }
+  console.log("ok: the name arrives, also 40 family emoji, and the second device is not asked");
+
   phone.save({ shifts: [...phone.data.shifts, { ...shifts[0], id: "bad", date: "2028-01-01", rate: -5 }] });
   assert.deepEqual(await phone.sync(), { refused: 1 });
   assert.equal(countWaiting(phone.data), 1);
@@ -87,10 +101,24 @@ async function main() {
   const other = createDevice(await signUp("two"));
   await other.sync();
   assert.equal(other.data.shifts.length + other.data.workplaces.length, 0);
+  assert.equal(other.data.profile, undefined);
   console.log("ok: another account sees nothing");
 }
 
-main().catch((error) => {
+async function withoutNames() {
+  const user = await signUp(`no-names-${Date.now()}`);
+  const phone = createDevice(user, { workplaces: [workplace], shifts: shifts.slice(0, 3) });
+  const laptop = createDevice(user);
+  assert.equal(await phone.asksName(), false);
+  phone.save({ profile: { name: "Ana" } });
+  assert.deepEqual(await phone.sync(), { refused: 1 });
+  await laptop.sync();
+  assert.equal(laptop.data.shifts.length, 3);
+  assert.equal(laptop.data.sync.hasNames, false);
+  console.log("ok: the shifts sync without names");
+}
+
+(process.argv[2] === "no-names" ? withoutNames() : main()).catch((error) => {
   console.error(error);
   process.exit(1);
 });

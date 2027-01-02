@@ -125,7 +125,7 @@ function prepareSync(userId) {
   const saved = text === null ? emptyData() : JSON.parse(text);
   if (isOfAnotherUser(saved, userId)) return false;
   if (saved.sync?.userId === userId) return true;
-  if (text !== null) localStorage.setItem(COPY_KEY, text);
+  if (hasContent(saved)) localStorage.setItem(COPY_KEY, text);
   localStorage.setItem(STORAGE_KEY, JSON.stringify(startSync(saved, userId, Date.now())));
   showWhenQuiet();
   return true;
@@ -151,6 +151,17 @@ function syncText() {
       : `${refusedCount} changes could not be saved online. They are still on this device.`;
   }
   return "Saved on this device. Waiting for internet.";
+}
+
+// True if it is certain that the account has no name. Never throws.
+async function needsName() {
+  try {
+    const userId = signIn.userId();
+    if (!canSave || userId === null || !prepareSync(userId)) return false;
+    return await isNameless({ api: createSyncApi(await getClient(), userId), store: syncStore, userId });
+  } catch {
+    return false;
+  }
 }
 
 // At most once a minute while the app is visible, and when it comes back.

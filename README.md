@@ -26,7 +26,7 @@ Data is saved only in the browser you use. Pasted roster messages are not saved.
 Inter and Space Grotesk are in the `fonts` folder with their licences (SIL Open Font License 1.1). The app makes no requests to other sites.
 
 ## Signing in and syncing (not ready yet)
-Signing in syncs your shifts, workplaces and work hour limit between your devices. It works only on your own computer for now. The live app does not have it.
+Signing in syncs your shifts, workplaces, work hour limit and name between your devices. It works only on your own computer for now. The live app does not have it.
 1. Copy `config.example.js` to `config.local.js` and fill in your own Supabase project address and publishable key. Never use a secret key.
 2. Run the files in `supabase/migrations` in your project, from old to new.
 3. Run `python3 -m http.server 8000 --bind 127.0.0.1` in the repo folder.

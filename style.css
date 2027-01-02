@@ -1,5 +1,6 @@
 /* Phone first and dark only. The page is one narrow column on every screen.
-   Colours only mean a workplace: --place is set by the script. */
+   One colour means a workplace: --place is set by the script. The four brand
+   colours together mean Rosterin. */
 @font-face {
   font-family: Inter;
   src: url(fonts/inter.woff2) format("woff2");
@@ -25,6 +26,10 @@
   --on-colour: #10181c;
   --error: #ff9b93;
   --place: #c6d0d7;
+  --brand-1: #ff9478; /* as in the logo */
+  --brand-2: #ffc15e;
+  --brand-3: #6ed3e8;
+  --brand-4: #b9e769;
   --titles: "Space Grotesk", system-ui, sans-serif;
   /* The notch and the home bar of a phone. 0 on other screens. */
   --safe-top: env(safe-area-inset-top, 0px);
@@ -121,6 +126,58 @@ footer p + p { margin-top: 0.25rem; }
 @keyframes logo-show { to { visibility: visible; } }
 #glow, #big { position: absolute; top: 36%; left: 50%; width: 112px; height: 137.57px; margin: -68.78px 0 0 -56px; opacity: 0; overflow: visible; transform-origin: 0 0; }
 #glow { filter: blur(22px); }
+
+/* ---------- Who is signed in ---------- */
+
+.screen-head:has(.greets) { gap: min(1rem, 5vw); }
+.greeting-soon :is(#logo-rest, #open-settings) { visibility: hidden; }
+
+/* The fixed height keeps the R where it is without a greeting. */
+#app-name.greets { display: flex; flex: 1; align-items: baseline; gap: min(0.5rem, 2.5vw); min-width: 0; height: 1em; }
+#app-name.greets > span:not(#greeting) { flex-shrink: 0; }
+#greeting {
+  display: flex;
+  min-width: 0;
+  margin: -1rem 0;
+  font-size: min(1.25rem, 6.25vw);
+  line-height: 1.5;
+  letter-spacing: -0.01em;
+}
+#greeting-name {
+  min-width: 0;
+  padding-bottom: 0.125rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: linear-gradient(90deg, var(--brand-1) 25%, var(--brand-2) 0 50%, var(--brand-3) 0 75%, var(--brand-4) 0) bottom / 100% 0.1875rem no-repeat;
+}
+
+.avatar {
+  --avatar: max(44px, min(2.75rem, 16vw)); /* large text leaves room for the name */
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: var(--avatar);
+  height: var(--avatar);
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0.1875rem solid transparent;
+  border-radius: 50%;
+  background:
+    linear-gradient(var(--avatar-ground, var(--ground)) 0 0) padding-box,
+    conic-gradient(var(--brand-2) 25%, var(--brand-3) 0 50%, var(--brand-4) 0 75%, var(--brand-1) 0) border-box;
+  color: var(--text);
+  font: 700 calc(var(--avatar) * 0.41)/1 var(--titles);
+}
+button.avatar:active { --avatar-ground: var(--border); }
+
+#profile-card { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-top: 0; }
+#profile-card .stack { flex: 1 1 9rem; }
+#profile-card button { flex-shrink: 0; }
+
+#brand { margin-bottom: 1.25rem; }
+#brand-name { color: var(--text); font: 700 1.75rem/1 var(--titles); letter-spacing: -0.03em; }
+#brand-logo { height: 0.7714em; vertical-align: -0.0614em; overflow: visible; stroke: none; }
 
 /* ---------- Tabs, with "Add shifts" floating above them ---------- */
 
@@ -677,7 +734,7 @@ ul.error { padding-left: 1.25rem; }
 #install-card:not([hidden]) ~ #later #sign-in-line { display: none; } /* one question at a time */
 #account-row { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.625rem 0.875rem; border-radius: 1rem; background: var(--card); }
 #account-button { flex-shrink: 0; }
-:is(#email-screen, #code-screen, #signed-in-screen) p:empty { display: none; }
+:is(#email-screen, #code-screen, #name-screen, #signed-in-screen) p:empty { display: none; }
 #code-field { position: relative; }
 #code-boxes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.5rem; }
 #code-boxes span {

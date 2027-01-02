@@ -27,6 +27,9 @@ insert into public.shifts (user_id, id, workplace_id, date, rostered_start, rost
 insert into public.settings (user_id, limit_is_on, limit_hours, changed_at) values
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', true, 48, '2026-01-01'),
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', true, 60, '2026-01-01');
+insert into public.profiles (user_id, name, changed_at) values
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Ana', '2026-01-01'),
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'Ben', '2026-01-01');
 
 -- A picture of all rows of B, to compare with at the end.
 create function pg_temp.rows_of_b() returns setof text language sql as $$
@@ -35,10 +38,12 @@ create function pg_temp.rows_of_b() returns setof text language sql as $$
   select 'shift ' || to_jsonb(t)::text from public.shifts t where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
   union all
   select 'settings ' || to_jsonb(t)::text from public.settings t where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+  union all
+  select 'profile ' || to_jsonb(t)::text from public.profiles t where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
   order by 1
 $$;
 create temp table b_before as select pg_temp.rows_of_b() as line;
-select is((select count(*)::int from b_before), 4, 'B starts with 4 rows');
+select is((select count(*)::int from b_before), 5, 'B starts with 5 rows');
 
 -- ---------- Every table in the public schema ----------
 
@@ -73,6 +78,7 @@ set local request.jwt.claims to '{"sub": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
 select results_eq('select name from public.workplaces', array['Example Cafe'], 'A reads only the workplace of A');
 select results_eq('select date::text from public.shifts', array['2027-01-22'], 'A reads only the shift of A');
 select results_eq('select limit_hours::int from public.settings', array[48], 'A reads only the settings of A');
+select results_eq('select name from public.profiles', array['Ana'], 'A reads only the name of A');
 
 select lives_ok(
   $$insert into public.workplaces
@@ -103,7 +109,8 @@ select results_eq(
 select is_empty(
   $$select id from public.workplaces where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
     union all select id from public.shifts where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
-    union all select user_id::text from public.settings where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'$$,
+    union all select user_id::text from public.settings where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+    union all select name from public.profiles where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'$$,
   'A cannot read any row of B');
 
 select throws_ok(
@@ -117,6 +124,13 @@ select throws_ok(
 select throws_ok(
   $$insert into public.settings (user_id) values ('cccccccc-cccc-4ccc-8ccc-cccccccccccc')$$,
   '42501', null, 'A cannot add settings to a user who has none');
+select throws_ok(
+  $$insert into public.profiles (user_id, name) values ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Taken')$$,
+  '42501', null, 'A cannot add a name to a user who has none');
+select throws_ok(
+  $$insert into public.profiles (user_id, name) values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'Taken')
+    on conflict (user_id) do update set name = 'Taken', changed_at = now()$$,
+  '42501', null, 'A cannot overwrite the name of B by adding it again');
 
 select is_empty(
   $$update public.workplaces set name = 'Taken', changed_at = now() where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' returning id$$,
@@ -127,6 +141,9 @@ select is_empty(
 select is_empty(
   $$update public.settings set limit_hours = 1, changed_at = now() where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' returning user_id$$,
   'A cannot change the settings of B');
+select is_empty(
+  $$update public.profiles set name = 'Taken', changed_at = now() where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' returning name$$,
+  'A cannot change the name of B');
 
 -- Without a filter too: the update itself may only see the rows of A.
 select lives_ok($$update public.workplaces set colour = 'lilac', changed_at = '2026-01-03'$$, 'A changes all workplaces A can see');
@@ -155,6 +172,9 @@ select throws_ok(
 select throws_ok(
   $$update public.settings set changed_at = now(), user_id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'$$,
   '42501', null, 'A cannot move settings to another user');
+select throws_ok(
+  $$update public.profiles set changed_at = now(), user_id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'$$,
+  '42501', null, 'A cannot move a name to another user');
 
 select throws_ok(
   $$insert into public.shifts (user_id, id, workplace_id, date, rostered_start, rostered_end, break_minutes, rate)
@@ -169,6 +189,7 @@ select throws_ok(
 select throws_ok('delete from public.workplaces', '42501', null, 'A cannot really delete a workplace');
 select throws_ok('delete from public.shifts', '42501', null, 'A cannot really delete a shift');
 select throws_ok('delete from public.settings', '42501', null, 'A cannot really delete settings');
+select throws_ok('delete from public.profiles', '42501', null, 'A cannot really delete a name');
 select throws_ok('truncate public.shifts', '42501', null, 'A cannot empty a table');
 
 -- ---------- updated_at ----------
@@ -261,6 +282,18 @@ select results_eq(
   array[true], 'Adding: a time in the future becomes the time of the database');
 select results_eq('select public.server_time() = now()', array[true], 'A signed-in user can read the clock');
 
+-- The same rules for the name
+select results_eq(
+  $$update public.profiles set name = 'Ana B', changed_at = '2026-02-02', updated_at = '2001-01-01' returning name, updated_at = now()$$,
+  $$values ('Ana B', true)$$, 'A changes the name of A');
+select is_empty(
+  $$update public.profiles set name = 'Older', changed_at = '2026-02-01' returning name$$, 'An older name is ignored');
+select results_eq(
+  $$insert into public.profiles (user_id, name, changed_at) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Ana C', 'infinity')
+    on conflict (user_id) do update set name = excluded.name, changed_at = excluded.changed_at
+    returning name, changed_at = date_trunc('milliseconds', now())$$,
+  $$values ('Ana C', true)$$, 'A name with a time in the future gets the time of the database');
+
 -- ---------- Limits on values ----------
 
 select throws_ok($$update public.shifts set changed_at = now(), rostered_start = '24:00' where id = 's4'$$, '23514', null, '24:00 is not a time');
@@ -271,13 +304,27 @@ select throws_ok($$update public.shifts set changed_at = now(), rate = 'NaN' whe
 select throws_ok($$update public.settings set changed_at = now(), limit_hours = -1$$, '23514', null, 'The limit is not negative');
 select throws_ok($$update public.settings set changed_at = now(), limit_ranges = '{}'$$, '23514', null, 'The limit dates are a list');
 select throws_ok($$update public.workplaces set changed_at = now(), name = repeat('x', 201)$$, '23514', null, 'A name has a maximum length');
+-- A new time each time, because now() stays the same in a transaction.
+reset role;
+alter table public.profiles disable trigger set_updated_at;
+update public.profiles set changed_at = '2026-01-01' where user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+alter table public.profiles enable trigger set_updated_at;
+set local role authenticated;
+select throws_ok($$update public.profiles set changed_at = '2026-01-02', name = ''$$, '23514', null, 'A user name is not empty');
+select throws_ok($$update public.profiles set changed_at = '2026-01-02', name = repeat('x', 2001)$$, '23514', null, 'A user name has a maximum length');
+-- A family: 4 people and 3 invisible joiners
+select lives_ok(
+  $$update public.profiles set changed_at = '2026-01-02',
+    name = repeat(U&'\+01F468\200D\+01F469\200D\+01F467\200D\+01F466', 40)$$,
+  'A user name of 40 family emoji is fine');
+select results_eq('select char_length(name) from public.profiles', array[280], 'The 40 family emoji are all there');
 
 -- ---------- Not signed in ----------
 
 -- Signed in, but without a user id
 set local request.jwt.claims to '{"role": "authenticated"}';
 select is_empty(
-  'select user_id from public.workplaces union all select user_id from public.shifts union all select user_id from public.settings',
+  'select user_id from public.workplaces union all select user_id from public.shifts union all select user_id from public.settings union all select user_id from public.profiles',
   'Without a user id there is nothing to read');
 
 set local role anon;
@@ -285,6 +332,7 @@ set local request.jwt.claims to '{"role": "anon"}';
 select throws_ok('select * from public.workplaces', '42501', null, 'Not signed in: no reading workplaces');
 select throws_ok('select * from public.shifts', '42501', null, 'Not signed in: no reading shifts');
 select throws_ok('select * from public.settings', '42501', null, 'Not signed in: no reading settings');
+select throws_ok('select * from public.profiles', '42501', null, 'Not signed in: no reading names');
 select throws_ok(
   $$insert into public.settings (user_id) values ('cccccccc-cccc-4ccc-8ccc-cccccccccccc')$$,
   '42501', null, 'Not signed in: no adding');
@@ -303,7 +351,8 @@ delete from auth.users where id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 select is_empty(
   $$select user_id from public.workplaces where user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
     union all select user_id from public.shifts where user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
-    union all select user_id from public.settings where user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'$$,
+    union all select user_id from public.settings where user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    union all select user_id from public.profiles where user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'$$,
   'Deleting user A removes all rows of A');
 select results_eq(
   'select pg_temp.rows_of_b()', 'select line from b_before order by 1',

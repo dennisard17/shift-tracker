@@ -43,13 +43,29 @@ const signIn = createSignIn({
 function showAccount() {
   const email = signIn.email();
   byId("sign-in-line").hidden = email !== null; // style.css also hides it below the install card
-  byId("account-row").hidden = false;
-  byId("account-title").textContent = email ? `Signed in as ${email}` : "Use on your laptop";
-  byId("account-hint").textContent = email ? syncText() : "Saved only on this device for now";
+  byId("account-row").hidden = email !== null;
+  byId("profile-card").hidden = email === null;
+  byId("sign-out").hidden = email === null;
+  if (email) showProfile(email);
   byId("saved-where").textContent = email && isAllOnline()
     ? "Your data is saved on this device and online."
     : "Your data is saved only on this device.";
-  byId("account-button").textContent = email ? "Sign out" : "Sign in";
+  renderGreeting();
+}
+
+function showProfile(email) {
+  const name = data.profile?.name;
+  byId("profile-avatar").hidden = !name;
+  byId("profile-avatar").textContent = name ? firstLetter(name) : "";
+  byId("profile-name").hidden = !name;
+  byId("profile-name").textContent = name ?? "";
+  byId("profile-email").textContent = email;
+  byId("profile-sync").textContent = syncText();
+  const button = byId("edit-name");
+  button.hidden = !name && data.sync?.hasNames === false; // there is no place to save it online
+  button.textContent = name ? "Edit" : "Add your name";
+  if (name) button.setAttribute("aria-label", "Edit your name");
+  else button.removeAttribute("aria-label");
 }
 
 function openSignIn() {
@@ -60,11 +76,8 @@ function openSignIn() {
 }
 
 byId("sign-in-link").addEventListener("click", openSignIn);
-byId("account-button").addEventListener("click", async ({ currentTarget: button }) => {
-  if (signIn.email() === null) {
-    openSignIn();
-    return;
-  }
+byId("account-button").addEventListener("click", openSignIn);
+byId("sign-out").addEventListener("click", async ({ currentTarget: button }) => {
   let isOnline = true;
   if (canSave) { // data that cannot be read stays where it is
     button.disabled = true;
@@ -80,8 +93,66 @@ byId("account-button").addEventListener("click", async ({ currentTarget: button 
   signIn.signOut();
   showAccount();
   byId("settings-note").textContent = isOnline && canSave ? "Signed out. Your shifts are still online." : "Signed out.";
-  button.focus();
+  byId("account-button").focus();
 });
+
+// ---------- Name ----------
+
+let afterName = leaveForms; // what comes after saving the name
+
+// isAsked: the app asks for it, so the screen has no "Back". next: see afterName.
+function openNameScreen({ isAsked = false, next = leaveForms, show = openScreen } = {}) {
+  const isNew = !data.profile;
+  afterName = next;
+  byId("name-title").textContent = isNew ? "What should we call you?" : "Change your name";
+  byId("name-save").textContent = isNew ? "Continue" : "Save";
+  byId("name-back").hidden = isAsked;
+  byId("name-input").value = data.profile?.name ?? "";
+  nameAtStart = byId("name-input").value;
+  showNameError("");
+  show("name-screen");
+  byId("name-input").focus();
+}
+
+let nameAtStart = "";
+screenRules["name-screen"] = { isForm: true, isChanged: () => byId("name-input").value.trim() !== nameAtStart };
+
+function showNameError(error) {
+  byId("name-error").textContent = error;
+  if (error) byId("name-input").setAttribute("aria-invalid", "true");
+  else byId("name-input").removeAttribute("aria-invalid");
+}
+
+byId("edit-name").addEventListener("click", () => openNameScreen());
+byId("name-input").addEventListener("input", () => showNameError(""));
+
+byId("name-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const name = cleanName(byId("name-input").value);
+  let error = nameProblem(name);
+  if (!error && name !== data.profile?.name && !saveData({ ...data, profile: { name } })) error = "Could not save. Try again.";
+  if (error) {
+    showNameError(error);
+    byId("name-input").focus();
+    return;
+  }
+  showAccount();
+  afterName();
+});
+
+// When the app opens: asks for the name if the account has none. Waits for a quiet
+// moment on Home, so never over a form.
+async function askNameAtStart() {
+  if (!await needsName()) return;
+  const timer = setInterval(() => {
+    const isSettled = signIn.userId() === null || data.profile || syncStore.read()?.profile;
+    if (isSettled) clearInterval(timer);
+    if (isSettled || document.hidden || topScreen() !== "home-screen" || isBusy()) return;
+    if (document.documentElement.classList.contains("opening")) return;
+    clearInterval(timer);
+    openNameScreen({ isAsked: true });
+  }, 250);
+}
 
 // ---------- Email ----------
 
@@ -118,6 +189,7 @@ byId("email-form").addEventListener("submit", async (event) => {
 
 // ---------- Code ----------
 
+const NAME_WITHIN = 5000; // how long to wait for the name after the code
 let codeEmail = null; // who the open code screen is for
 let countdown;
 
@@ -182,9 +254,9 @@ async function checkCode(code) {
   byId("code-again").disabled = true;
   showMessage("code", "", "Checking");
   const result = await signIn.check(email, code);
-  input.readOnly = false;
-  byId("code-again").disabled = false;
   if (canSave && signIn.userId() !== null && isOfAnotherUser(syncStore.read(), signIn.userId())) {
+    input.readOnly = false;
+    byId("code-again").disabled = false;
     signIn.signOut();
     showAccount();
     if (topScreen() !== "code-screen") return;
@@ -193,13 +265,19 @@ async function checkCode(code) {
     byId("email-input").focus();
     return;
   }
+  const isSignedInNow = Boolean(result) && !result.error;
+  // Before the shifts, so a second device hears about the name first.
+  const asksName = isSignedInNow && await Promise.race([
+    needsName(), new Promise((resolve) => setTimeout(resolve, NAME_WITHIN, false)),
+  ]);
+  input.readOnly = false;
+  byId("code-again").disabled = false;
   requestSync();
   showAccount();
   if (topScreen() !== "code-screen" || codeEmail !== email) return;
-  if (result && !result.error) {
-    byId("live-address").textContent = LIVE_ADDRESS;
-    byId("copy-status").textContent = "";
-    replaceForms("signed-in-screen");
+  if (isSignedInNow) {
+    if (asksName) openNameScreen({ isAsked: true, next: showAllSet, show: replaceForms });
+    else showAllSet();
     return;
   }
   setCode("");
@@ -237,6 +315,12 @@ byId("other-email").addEventListener("click", () => {
 
 // ---------- Done ----------
 
+function showAllSet() {
+  byId("live-address").textContent = LIVE_ADDRESS;
+  byId("copy-status").textContent = "";
+  replaceForms("signed-in-screen");
+}
+
 byId("copy-address").addEventListener("click", async () => {
   const status = byId("copy-status");
   try {
@@ -259,6 +343,7 @@ showAccount();
 if (signIn.email() !== null) {
   signIn.stopWaiting();
   requestSync(); // in the background, home never waits
+  askNameAtStart();
 } else {
   // The phone may have closed the app while the user was reading the email.
   const email = signIn.waitingFor();

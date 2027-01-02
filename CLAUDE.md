@@ -60,7 +60,7 @@
 - Home shows, from top to bottom: next shift, this week in seven columns,
   pay and hours, later this week, and the work hour limit.
 - "Settings" on home has Workplaces and Work hour limit, and on localhost the
-  account above them.
+  account above them. Signed in, "Sign out" is below them.
 - Calendar has a Month / List switch. Month opens first. Saving, deleting
   and going back keep the same month and day.
 - Month counts a shift on its start date. List groups whole weeks, so its
@@ -106,9 +106,11 @@
 ## Look
 - Dark only. All colours are at the top of style.css. Text contrast at
   least 4.5 to 1, input borders 3 to 1, buttons at least 44px.
-- One off-white main button per screen. Other colours only mean a
-  workplace, always with its name. Errors and being over the
-  work hour limit are red, always with text.
+- One off-white main button per screen. In "Sign out?" with unsent changes that
+  is "Stay signed in".
+- One colour alone only means a workplace, always with its name. The four brand
+  colours together mean Rosterin. Errors and being over the work hour limit are
+  red, always with text.
 - Fonts are in the repo. The app makes no requests to other sites, except to
   Supabase for signing in and syncing.
 - The phone's back button goes back one screen (see screens.js). A form
@@ -235,6 +237,22 @@ allowances, public holiday rates, tax.
 - tests.html uses a fake Supabase and fake storage. It never sends an email and
   never touches a real login or real shifts.
 - Before this goes live: deleting your account and data, and a privacy page.
+
+# Name of the user (localhost only for now)
+- Signed in with a name, home shows "Hello, [name]" after the R, and an avatar
+  that opens Settings. Without a name or signed out, the header is as always.
+- The R never moves, so the opening animation lands on it. The name comes from
+  the device, so "osterin" never shows first (greeting-soon in index.html).
+- Ask for a name once per account, and only when the database answered that
+  there is none. An error, no answer or no table never asks.
+- Ask after the code, or at the next opening on a quiet Home. Never over a form.
+- At most 40 characters as people see them: a family emoji is one. The database
+  counts differently and allows 2000, and the app checks that too. Only
+  invisible characters is an empty name. The rules are in install.js.
+- The name syncs like the rest (data.profile, table profiles), but a problem with
+  it never stops the shifts.
+- Signing out removes the name. A name without shifts does not keep another
+  account away.
 
 # Syncing (localhost only for now)
 - The rules are in sync.js and know nothing about the page. sync-screen.js
