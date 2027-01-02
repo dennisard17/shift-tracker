@@ -839,6 +839,10 @@ dialog .buttons { flex-wrap: wrap; justify-content: flex-end; margin-top: 1.25re
   .bar-end { display: none; }
   @container (min-width: 4.75rem) { .bar-end { display: inline; } } /* the width of the day, so a time is never cut off */
   .bar-place { display: block; overflow: hidden; font-weight: 500; text-overflow: ellipsis; }
+  @container (min-width: 5.625rem) { /* larger text, if the whole time still fits */
+    #month-days .bar { font-size: 0.8125rem; }
+    .bar-place { font-size: 0.75rem; }
+  }
   #month-days .more { padding-left: 0.1875rem; color: var(--soft); }
   /* Days of another month: dark with light text, so they are dim but readable. */
   #month-days .other { border-color: transparent; background: transparent; color: var(--muted); }

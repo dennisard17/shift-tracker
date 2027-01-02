@@ -83,7 +83,7 @@ function layoutData() {
 }
 
 const PHONES = [[320, 568], [360, 740], [390, 844], [430, 932], [600, 900], [767, 900], [844, 390], [932, 430]];
-const WIDE = [[768, 1024], [820, 1180], [960, 700], [1023, 700], [1024, 768], [1279, 720], [1280, 640], [1280, 800], [1440, 900], [1920, 1080]];
+const WIDE = [[768, 1024], [820, 1180], [960, 700], [1023, 700], [1024, 768], [1279, 720], [1280, 640], [1280, 800], [1366, 768], [1440, 900], [1470, 830], [1920, 1080]];
 
 async function checkLayout(check) {
   const data = layoutData();
@@ -150,6 +150,36 @@ async function checkLayout(check) {
     check("Layout: the week has the same total in Calendar, on home and in List",
       [hours, pay, list.startsWith("19 hours, $653.75")],
       [view.$("#week-hours").textContent, view.$("#week-pay").textContent, true]);
+    await view.close();
+  }
+
+  { // The size of the text follows the width of the day. Every time fits, also the
+    // widest digits, and a day is high enough for two shifts and "+2 more".
+    const view = await open([1280, 640]);
+    const { run, all, resize, settle } = view;
+    run(`data.shifts.push(...["00:00", "20:00"].map((start, i) => ({ id: "wide" + i, workplaceId: "w1", date: "2027-05-13",
+      rosteredStart: start, rosteredEnd: start === "00:00" ? "08:00" : "00:00", breakMinutes: 0, rate: 30 }))); openDay("2027-05-15")`);
+    const sizes = [];
+    const problems = [];
+    for (const size of [[1024, 768], [1280, 640], [1366, 768], [1470, 830], [1920, 1080]]) {
+      await resize(...size);
+      await settle();
+      const fonts = new Set();
+      for (const bar of all("#month-days .bar")) {
+        const [end, place] = [bar.querySelector(".bar-end"), bar.querySelector(".bar-place")];
+        fonts.add([bar, place].map((node) => parseFloat(view.page.getComputedStyle(node).fontSize)).join(" and "));
+        const inside = bar.getBoundingClientRect().right - 2;
+        if (end.getClientRects().length > 0 && end.getBoundingClientRect().right > inside) problems.push(`${size}: cut off`);
+      }
+      for (const date of ["2027-05-13", "2027-05-15"]) {
+        const cell = view.$(`[data-date="${date}"]`);
+        if (cell.lastElementChild.getBoundingClientRect().bottom > cell.getBoundingClientRect().bottom - 2) problems.push(`${size}: no room on ${date}`);
+      }
+      sizes.push([size[0], ...fonts]);
+    }
+    check("Layout: the text of a shift is larger on a wide day", sizes,
+      [[1024, "11 and 11"], [1280, "11 and 11"], [1366, "13 and 12"], [1470, "13 and 12"], [1920, "13 and 12"]]);
+    check("Layout: every time fits, and a day has room for 2 and 4 shifts", problems, []);
     await view.close();
   }
 

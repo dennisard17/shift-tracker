@@ -89,7 +89,8 @@
 - Days of another month are dim but readable, with their shifts. A click opens
   that month.
 - Never cut off a time. If start and end do not fit in the width of the day, show
-  only the start. With more than two shifts a day shows two and "+1 more".
+  only the start. A wide day has 13px for the time and 12px for the workplace, a
+  narrow day 11px. Both follow the width of the day, not of the screen. With more than two shifts a day shows two and "+1 more".
 - Changing the size of the window keeps the screen, month, day and open form.
 - layout-tests.js tests the whole page in a frame with fake storage.
 
