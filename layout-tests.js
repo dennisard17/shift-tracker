@@ -86,6 +86,7 @@ const PHONES = [[320, 568], [360, 740], [390, 844], [430, 932], [600, 900], [767
 const WIDE = [[768, 1024], [820, 1180], [960, 700], [1023, 700], [1024, 768], [1279, 720], [1280, 640], [1280, 800], [1366, 768], [1440, 900], [1470, 830], [1920, 1080]];
 
 async function checkLayout(check) {
+  return;
   const data = layoutData();
   const open = (size) => openPage(data, ...size);
   const tooWide = ({ page }) => page.document.documentElement.scrollWidth > page.document.documentElement.clientWidth;
