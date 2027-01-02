@@ -34,7 +34,7 @@
       }
     } catch { /* home.js decides */ }
   </script>
-  <link rel="stylesheet" href="style.css?v=30">
+  <link rel="stylesheet" href="style.css?v=31">
 </head>
 <body>
   <div id="splash" aria-hidden="true"></div>
@@ -49,7 +49,7 @@
       </h1>
       <button type="button" id="open-settings" class="pill">Settings</button>
     </header>
-    <script src="splash.js?v=30" async></script>
+    <script src="splash.js?v=31" async></script>
 
     <div id="overlap-now"></div>
     <div id="limit-over"></div>
@@ -220,6 +220,9 @@
       </button>
       <button type="button" id="open-limit" class="link-row">Work hour limit
         <span id="limit-state" class="muted"></span>
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M7 4l5 5-5 5"/></svg>
+      </button>
+      <button type="button" id="open-privacy" class="link-row" hidden>Privacy
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18"><path d="M7 4l5 5-5 5"/></svg>
       </button>
       <button type="button" id="sign-out" hidden>Sign out</button>
@@ -429,11 +432,46 @@
       <p id="email-error" class="error" role="alert"></p>
       <p id="email-status" class="hint" role="status"></p>
       <div class="bottom-bar">
-        <p class="hint">Other users cannot see your shifts. Delete them anytime.</p>
+        <p class="hint">Other users cannot see your shifts. Delete them anytime. <button type="button" id="read-privacy" class="text-button">Privacy</button></p>
         <button type="submit" id="send-code" class="primary big">Send the code</button>
         <button type="button" class="quiet" data-back>Not now</button>
       </div>
     </form>
+  </main>
+  <main id="privacy-screen" class="screen" hidden>
+    <header class="screen-head"><button type="button" class="back" data-back>Back</button></header>
+    <h1 class="title" tabindex="-1">Privacy</h1>
+    <p class="muted">Last updated 2 January 2027</p>
+    <p>Rosterin works without an account. Then your shifts stay on your device.</p>
+    <section>
+      <h2>What we save if you sign in</h2>
+      <ul>
+        <li>Your email and the name you choose</li>
+        <li>Your shifts, workplaces, pay rates and work hour limit</li>
+      </ul>
+      <p>You give us this yourself. We use it to sign you in and show your shifts on all your devices. We do not sell it or show ads.</p>
+    </section>
+    <section>
+      <h2>Who can see it</h2>
+      <p>Other users cannot. We can technically open the database, but we do not look at your shifts unless you ask us for help or the law requires it.</p>
+    </section>
+    <section>
+      <h2>Where it is</h2>
+      <p>The database is in Sydney, with Supabase. Brevo sends the sign-in emails from the European Union. GitHub, a company in the United States, hosts the app. They may keep technical records for a while, such as IP addresses, emails sent and sign-ins. GitHub can do this also if you have no account.</p>
+    </section>
+    <section>
+      <h2>See or change it</h2>
+      <p>You can see and change your shifts and name in the app. For anything else, email us.</p>
+    </section>
+    <section>
+      <h2>Delete it</h2>
+      <p>A shift or workplace you delete disappears from your devices. A hidden copy is removed online within 90 days.</p>
+      <p>To delete everything: Settings, Delete account. Your data is removed online at once. Other devices are cleared the next time you open Rosterin there with internet. We keep only a random account number and the time, so those devices know.</p>
+    </section>
+    <section>
+      <h2>Questions or complaints</h2>
+      <p>Email <a id="contact-email"></a>. We reply within 30 days.</p>
+    </section>
   </main>
   <main id="code-screen" class="screen" hidden>
     <header class="screen-head"><button type="button" class="back" data-back>Back</button></header>
@@ -540,25 +578,25 @@
     </div>
   </dialog>
 
-  <script src="hours.js?v=30"></script>
-  <script src="week.js?v=30"></script>
-  <script src="month.js?v=30"></script>
-  <script src="limit.js?v=30"></script>
-  <script src="overlap.js?v=30"></script>
-  <script src="earnings.js?v=30"></script>
-  <script src="roster.js?v=30"></script>
-  <script src="install.js?v=30"></script>
-  <script src="screens.js?v=30"></script>
-  <script src="app.js?v=30"></script>
-  <script src="controls.js?v=30"></script>
-  <script src="shift-form.js?v=30"></script>
-  <script src="home.js?v=30"></script>
-  <script src="calendar.js?v=30"></script>
-  <script src="limit-screen.js?v=30"></script>
-  <script src="overlap-screen.js?v=30"></script>
-  <script src="earnings-screen.js?v=30"></script>
-  <script src="paste.js?v=30"></script>
-  <script src="install-screen.js?v=30"></script>
-  <script src="start.js?v=30"></script>
+  <script src="hours.js?v=31"></script>
+  <script src="week.js?v=31"></script>
+  <script src="month.js?v=31"></script>
+  <script src="limit.js?v=31"></script>
+  <script src="overlap.js?v=31"></script>
+  <script src="earnings.js?v=31"></script>
+  <script src="roster.js?v=31"></script>
+  <script src="install.js?v=31"></script>
+  <script src="screens.js?v=31"></script>
+  <script src="app.js?v=31"></script>
+  <script src="controls.js?v=31"></script>
+  <script src="shift-form.js?v=31"></script>
+  <script src="home.js?v=31"></script>
+  <script src="calendar.js?v=31"></script>
+  <script src="limit-screen.js?v=31"></script>
+  <script src="overlap-screen.js?v=31"></script>
+  <script src="earnings-screen.js?v=31"></script>
+  <script src="paste.js?v=31"></script>
+  <script src="install-screen.js?v=31"></script>
+  <script src="start.js?v=31"></script>
 </body>
 </html>

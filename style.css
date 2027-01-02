@@ -736,6 +736,13 @@ ul.error { padding-left: 1.25rem; }
 #account-row { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.625rem 0.875rem; border-radius: 1rem; background: var(--card); }
 #account-button { flex-shrink: 0; }
 :is(#email-screen, #code-screen, #name-screen, #delete-screen, #signed-in-screen) p:empty { display: none; }
+#read-privacy { margin: -0.875rem 0; } /* easy to tap without making the lines taller */
+#privacy-screen { font-weight: 400; }
+#privacy-screen .title + p { margin-top: -0.875rem; } /* the date belongs to the title */
+#privacy-screen section > * + * { margin-top: 0.5rem; }
+#privacy-screen :is(section p, ul) { color: var(--soft); }
+#privacy-screen ul { padding-left: 1.25rem; }
+#privacy-screen a { color: var(--text); text-underline-offset: 3px; overflow-wrap: anywhere; }
 #code-field { position: relative; }
 #code-boxes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.5rem; }
 #code-boxes span {
