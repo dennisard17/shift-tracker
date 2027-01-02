@@ -205,7 +205,7 @@ function applyRateChanges(shifts, workplaceId, changes, includePast, today) {
 // small decimal errors such as 0.1 + 0.2 = 0.30000000000000004.
 function payCents(shift) {
   const rateUnits = Math.round(shift.rate * 10000); // rates have up to 4 decimals
-  return Math.floor((countedMinutes(shift) * rateUnits) / 6000);
+  return Math.round((countedMinutes(shift) * rateUnits) / 6000);
 }
 
 function addUp(shifts, now = new Date()) {
