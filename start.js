@@ -40,6 +40,8 @@ async function startSignIn() {
     if (!readConfig(SUPABASE_CONFIG)) return;
     await loadFile(`sync.js?v=${appVersion}`);
     await loadFile(`sync-screen.js?v=${appVersion}`);
+    await loadFile(`deleting.js?v=${appVersion}`);
+    await loadFile(`deleting-screen.js?v=${appVersion}`);
     await loadFile(`sign-in-screen.js?v=${appVersion}`);
   } catch { /* the app works without it */
   } finally {

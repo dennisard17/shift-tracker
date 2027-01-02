@@ -242,6 +242,7 @@ button.text-button {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+#delete-yes:not(:disabled) { border-color: var(--error); background: var(--error); color: var(--ground); }
 button.danger { border-color: transparent; color: var(--error); }
 button.back { display: flex; align-items: center; gap: 0.375rem; padding: 0 0.75rem 0 0; border: 0; font-weight: 500; }
 button.back::before { /* arrow to the left */
@@ -734,7 +735,7 @@ ul.error { padding-left: 1.25rem; }
 #install-card:not([hidden]) ~ #later #sign-in-line { display: none; } /* one question at a time */
 #account-row { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.625rem 0.875rem; border-radius: 1rem; background: var(--card); }
 #account-button { flex-shrink: 0; }
-:is(#email-screen, #code-screen, #name-screen, #signed-in-screen) p:empty { display: none; }
+:is(#email-screen, #code-screen, #name-screen, #delete-screen, #signed-in-screen) p:empty { display: none; }
 #code-field { position: relative; }
 #code-boxes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.5rem; }
 #code-boxes span {

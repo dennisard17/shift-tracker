@@ -29,6 +29,8 @@ saveHooks.before = (old, changed) => {
     if (old.sync) throw new Error("Signed out in another tab");
     return changed;
   }
+  // This page still shows the shifts of an account that was here before.
+  if (old.sync && old.sync.userId !== saved.sync.userId) throw new Error("Another account");
   return recordChanges(saved, old, changed, Date.now() + saved.sync.offset);
 };
 saveHooks.after = () => requestSync();
@@ -106,7 +108,7 @@ async function runSyncs() {
     next = null;
     try {
       const userId = signIn.userId();
-      if (!prepareSync(userId)) return;
+      if (!prepareSync(userId) || await isAccountGone()) return;
       const api = createSyncApi(await getClient(), userId);
       const sync = () => syncOnce({ api, store: syncStore, userId, ...options });
       // Only one tab at a time.
@@ -157,16 +159,20 @@ function syncText() {
 async function needsName() {
   try {
     const userId = signIn.userId();
-    if (!canSave || userId === null || !prepareSync(userId)) return false;
+    if (!canSave || userId === null || !prepareSync(userId) || await isAccountGone()) return false;
     return await isNameless({ api: createSyncApi(await getClient(), userId), store: syncStore, userId });
   } catch {
     return false;
   }
 }
 
+// Without a login there is nothing to sync, but data of an account that was deleted
+// on another device still has to go.
+const syncOrAsk = () => (signIn.userId() === null ? isAccountGone() : requestSync());
+
 // At most once a minute while the app is visible, and when it comes back.
 const syncIfVisible = () => {
-  if (!document.hidden) requestSync();
+  if (!document.hidden) syncOrAsk();
 };
 setInterval(syncIfVisible, ASK_EVERY);
 document.addEventListener("visibilitychange", syncIfVisible);

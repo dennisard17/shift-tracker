@@ -10,6 +10,7 @@ const openScreens = [{ id: "home-screen" }];
 // Extra rules for some screens, by id:
 // isForm: true if saving leaves this screen
 // isChanged(): true if the user would lose something
+// isLocked(): true while the user cannot leave
 // onClose(): clean up
 const screenRules = {};
 
@@ -141,11 +142,13 @@ function replaceForms(id) {
   if (steps > 0) history.go(-steps); // the popstate event finds nothing left to do
 }
 
+const isLocked = () => Boolean(screenRules[topScreen()]?.isLocked?.());
 const wouldLose = (depth) =>
   openScreens.slice(depth + 1).some(({ id }) => screenRules[id]?.isChanged?.());
 
 // Goes back, but asks first if the user would lose something.
 async function goBack(depth = openScreens.length - 2) {
+  if (isLocked()) return;
   if (wouldLose(depth)) {
     const leave = await ask({
       title: "Leave without saving?",
@@ -163,7 +166,7 @@ window.addEventListener("popstate", (event) => {
   const here = openScreens.length - 1;
   if (depth === here) return;
   const isForward = depth > here; // a closed form cannot be opened again
-  if (isForward || cancelQuestion || wouldLose(depth)) {
+  if (isForward || cancelQuestion || isLocked() || wouldLose(depth)) {
     history.go(here - depth); // stay here
     if (cancelQuestion) cancelQuestion();
     else if (!isForward) goBack(depth);

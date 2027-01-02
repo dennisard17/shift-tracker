@@ -11,6 +11,9 @@ const root = path.join(__dirname, "../..");
 const load = (file) => fs.readFileSync(path.join(root, file), "utf8");
 vm.runInThisContext(load("lib/supabase.js")); // makes the global supabase, as in a browser
 const { createClient } = globalThis.supabase;
+vm.runInThisContext(`${load("deleting.js")}
+  globalThis.deleting = { deleteAccount, findDeletedOwner, createDeleteApi, readLogin };`);
+const { deleteAccount, findDeletedOwner, createDeleteApi, readLogin } = globalThis.deleting;
 vm.runInThisContext(`${load("sync.js")}
   globalThis.rules = { startSync, recordChanges, syncOnce, createSyncApi, countWaiting, isNameless };`);
 const { isNameless, startSync, recordChanges, syncOnce, createSyncApi, countWaiting } = globalThis.rules;
@@ -27,6 +30,8 @@ async function signUp(name) {
 
 function createDevice({ client, userId }, start) {
   const device = {
+    client,
+    userId,
     data: startSync({ version: 5, workplaces: [], shifts: [], limit: null, ...start }, userId, Date.now()),
     store: {
       read: () => device.data,
@@ -103,6 +108,60 @@ async function main() {
   assert.equal(other.data.shifts.length + other.data.workplaces.length, 0);
   assert.equal(other.data.profile, undefined);
   console.log("ok: another account sees nothing");
+
+  await checkDeleting(user, phone, laptop, other);
+}
+
+async function checkDeleting(user, phone, laptop, other) {
+  const api = createDeleteApi(user.client);
+  const signedOut = createDeleteApi(createClient(API_URL, ANON_KEY, { auth: { persistSession: false } }));
+  const tryDelete = (client) =>
+    deleteAccount({ userId: user.userId, getLogin: () => readLogin(client), api: createDeleteApi(client) });
+
+  other.save({ workplaces: [workplace], shifts: shifts.slice(0, 2), profile: { name: "Ben" } });
+  assert.deepEqual(await other.sync(), { refused: 0 });
+  await phone.sync();
+  laptop.save({ shifts: [...laptop.data.shifts, { ...shifts[0], id: "unsent", date: "2019-12-01" }] });
+  const laptopBefore = structuredClone(laptop.data);
+
+  assert.equal(await findDeletedOwner(laptop.data, signedOut), null);
+  await assert.rejects(signedOut.deleteAccount(ANON_KEY));
+  assert.equal(await findDeletedOwner(laptop.data, signedOut), null);
+
+  assert.equal(await tryDelete(user.client), true);
+  assert.equal(await tryDelete(user.client), true); // as after a lost answer
+  assert.equal(await api.isAccountDeleted(user.userId), true);
+  assert.equal((await user.client.from("deleted_accounts").select()).data, null);
+  for (const table of ["workplaces", "shifts", "settings", "profiles"]) {
+    assert.deepEqual((await user.client.from(table).select()).data, []);
+  }
+  console.log("ok: the account and all its rows are gone");
+
+  // The old login still works for a while, but it cannot bring anything back.
+  await laptop.sync().catch(() => {});
+  assert.deepEqual((await user.client.from("shifts").select()).data, []);
+  assert.equal(laptop.data.shifts.length, laptopBefore.shifts.length);
+  assert.equal(await findDeletedOwner(laptop.data, signedOut), user.userId); // also without a login
+  console.log("ok: the other device learns it, until then it keeps its shifts");
+
+  const again = await signUp("one"); // the same email
+  assert.notEqual(again.userId, user.userId);
+  const fresh = createDevice(again);
+  await fresh.sync();
+  assert.equal(fresh.data.shifts.length + fresh.data.workplaces.length, 0);
+  fresh.save({ workplaces: [workplace] });
+  await fresh.sync();
+  assert.equal(await tryDelete(again.client), true); // a second try, with the newer login
+  assert.equal(await tryDelete(user.client), true); // and with the old one
+  assert.equal(await findDeletedOwner(fresh.data, signedOut), null);
+  assert.equal((await again.client.from("workplaces").select()).data.length, 1);
+  console.log("ok: a new account with the same email is empty, and a second try does not touch it");
+
+  const copy = createDevice({ client: other.client, userId: other.userId });
+  await copy.sync();
+  assert.deepEqual(sorted(copy.data.shifts), sorted(shifts.slice(0, 2)));
+  assert.equal(copy.data.profile.name, "Ben");
+  console.log("ok: the other user keeps everything");
 }
 
 async function withoutNames() {

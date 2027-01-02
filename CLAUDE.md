@@ -60,7 +60,8 @@
 - Home shows, from top to bottom: next shift, this week in seven columns,
   pay and hours, later this week, and the work hour limit.
 - "Settings" on home has Workplaces and Work hour limit, and on localhost the
-  account above them. Signed in, "Sign out" is below them.
+  account above them. Signed in, "Sign out" and "Delete account" are below
+  them.
 - Calendar has a Month / List switch. Month opens first. Saving, deleting
   and going back keep the same month and day.
 - Month counts a shift on its start date. List groups whole weeks, so its
@@ -220,9 +221,9 @@ allowances, public holiday rates, tax.
 - The project address and the publishable key are in config.local.js, which is
   in .gitignore. Never use a secret key. Without this file there is no sign-in.
 - The app contacts only Supabase, and only for signing in, renewing the login,
-  signing out and syncing.
+  signing out, syncing and deleting the account.
 - supabase-js 2.121.0 is in lib/ with its license. No CDN. It loads only when
-  the user opens sign-in or is signed in. Never edit it, only replace it with
+  the user opens sign-in, is signed in, or has shifts of an account. Never edit it, only replace it with
   another fixed version.
 - Home never waits for the library or the internet. If Supabase cannot be
   reached, the user stays signed in and home shows no error.
@@ -236,7 +237,32 @@ allowances, public holiday rates, tax.
 - Never log an email, code or session, and never show raw error text.
 - tests.html uses a fake Supabase and fake storage. It never sends an email and
   never touches a real login or real shifts.
-- Before this goes live: deleting your account and data, and a privacy page.
+- Before this goes live: a privacy page, and the launch checks below.
+
+# Deleting your account (localhost only for now)
+- At once and for good, after typing DELETE. The rules are in deleting.js,
+  deleting-screen.js connects them to the page.
+- The database function delete_account() takes no input. It finds the account
+  from the login, so nobody can name another one. Never add an input to it.
+- Every table with user data needs user_id not null, with "on delete cascade" to
+  auth.users. The database tests fail if a new table has no such link, or if its
+  rows are still there after deleting. Give user A a row in it there.
+- Only the random account number and the time are kept, in deleted_accounts. The
+  app can ask about one exact number and gets only yes or no.
+- Only a clear yes clears a device, the own one and the others. A login that
+  ended, no internet or a strange answer never does. Without a yes, never say
+  that nothing was deleted, because we do not know.
+- Other devices ask with the account number of their data, also without a login.
+  After a yes everything of that account goes, also changes that were not sent.
+  Never while a form is open. Data made without an account is never asked about.
+- The same email again is a new account with another number. A second try never
+  deletes it, and old data never goes into it.
+
+# Launch checks
+- "Write audit logs to the database" must be off in every Supabase project we
+  use. Those logs contain emails and stay after an account is deleted.
+- The logs in the Supabase dashboard are outside the app, so the privacy page
+  must mention them.
 
 # Name of the user (localhost only for now)
 - Signed in with a name, home shows "Hello, [name]" after the R, and an avatar
@@ -257,8 +283,8 @@ allowances, public holiday rates, tax.
 # Syncing (localhost only for now)
 - The rules are in sync.js and know nothing about the page. sync-screen.js
   connects them to the page. Test rules in sync-tests.js with fake devices.
-- No shift may ever get lost. Only a deleted_at online removes an item from a
-  device, never a missing row or an empty, partial or broken answer.
+- No shift may ever get lost. Only a deleted_at online, or a clear yes that the
+  account was deleted, removes an item from a device, never a missing row or an empty, partial or broken answer.
 - The app saves on the device first and never waits for the internet. Every save
   goes through saveData, which also notes what is not online yet.
 - The notes are in data.sync, saved together with the shifts in one go. A
@@ -282,7 +308,8 @@ allowances, public holiday rates, tax.
   one.
 - Every new table needs Row Level Security, rights, policies, and tests in
   supabase/tests. GitHub runs the tests on every PR.
-- The app never really deletes a row, it sets deleted_at. The database sets
+- The app never really deletes a row, it sets deleted_at. Only deleting the
+  account removes rows. The database sets
   updated_at, when a change arrived. The app sets changed_at, when the user made
   it.
 - supabase/tests/sync_check.cjs runs the real requests of the app on GitHub,
