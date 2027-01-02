@@ -396,7 +396,7 @@ select results_eq(
 -- A new table has to get a row of A above, or this fails.
 select results_eq(
   $$select pg_temp.tables_with('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')$$,
-  $$select relname::text from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p')
+  $$select relname::text collate "default" from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p')
     and relname <> 'deleted_accounts' order by relname::text$$,
   'Before deleting, A has rows in every table');
 
