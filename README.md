@@ -22,6 +22,9 @@ Open `tests.html` to run the tests for the rules. The tests of the layout only r
 
 GitHub runs the same tests in Chrome on every pull request, in the job `app`. It also runs 3000 random sync tests. The log shows the date, time zone and seeds of the run. To repeat a run with the same ones, use Actions, App tests, Run workflow. Safari and real phones are not tested there.
 
+## How it works
+[docs/how-it-works.md](docs/how-it-works.md) explains the parts, the data, syncing and security, with diagrams.
+
 ## Your data
 Data is saved only in the browser you use. Pasted roster messages are not saved. The live app sends it nowhere. Clearing the browser's site data deletes it.
 

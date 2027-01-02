@@ -402,6 +402,9 @@ allowances, public holiday rates, tax.
 # Workflow
 - One issue, one branch, one PR. Create them without waiting for me,
   then give me the PR link and a short checklist. Never merge PRs.
+- A PR that changes how something works also updates docs/how-it-works.md.
+- The rule "Protect main" on GitHub: app, test and sync must be green before a
+  merge. Nobody can bypass it, force push to main or delete it.
 - Before pushing to main, ask me to confirm in a new message.
 - After I merge, check on GitHub that the PR is merged and all its
   commits are in main, then delete its branch without asking.
