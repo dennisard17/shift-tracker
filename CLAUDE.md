@@ -90,7 +90,8 @@
   that month.
 - Never cut off a time. If start and end do not fit in the width of the day, show
   only the start. A wide day has 13px for the time and 12px for the workplace, a
-  narrow day 11px. Both follow the width of the day, not of the screen. With more than two shifts a day shows two and "+1 more".
+  narrow day 11px. Both follow the width of the day, not of the screen.
+- With more than two shifts a day shows two and "+1 more".
 - Changing the size of the window keeps the screen, month, day and open form.
 - layout-tests.js tests the whole page in a frame with fake storage.
 
@@ -349,6 +350,25 @@ allowances, public holiday rates, tax.
 - New data never changes an open form or moves the screen.
 - After changing sync.js, also run many other seeds of findRandomProblem in the
   console of tests.html, not only the 150 in the tests.
+
+# Tests on GitHub
+- Three jobs run on every PR: app (tests.html in a real Chrome, with a fixed
+  version), test (the rules of the database) and sync (real requests). Never
+  rename a job without telling me, a merge can depend on its name.
+- The app job is .github/app_tests.mjs. It has no packages, and the app never
+  loads it. It fails if a test fails, the page has an error, a file is missing,
+  the tests do not finish, or a check(...) never ran.
+- New tests go in tests.html or in a file named *-tests.js that it loads.
+- A check that may stay silent goes in MAY_NOT_RUN in that file, with the reason.
+  Tell me about a new one in the PR. Never add one to make the job pass.
+- Never run a failed test again until it passes. Find out why it failed.
+- It also runs 3000 random sync tests with new seeds. If a seed fails, it is a
+  real problem, also if the PR did not cause it.
+- Tests must pass on any date. Use fixed dates, or dates counted from today, but
+  never mix them in one total.
+- The log shows the date, time zone and seeds. To repeat a run: Actions, App
+  tests, Run workflow.
+- It does not test Safari, a real phone, real emails or the live site.
 
 # Database
 - For optional accounts, with Supabase. Nobody may see another user's data.

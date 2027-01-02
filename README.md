@@ -20,6 +20,8 @@ One dashboard for casual shifts, hours and estimated pay
 Download or clone the repo, then open `index.html` in a browser. There is nothing to install.
 Open `tests.html` to run the tests for the rules. The tests of the layout only run from a web address, for example with `python3 -m http.server 8000 --bind 127.0.0.1`.
 
+GitHub runs the same tests in Chrome on every pull request, in the job `app`. It also runs 3000 random sync tests. The log shows the date, time zone and seeds of the run. To repeat a run with the same ones, use Actions, App tests, Run workflow. Safari and real phones are not tested there.
+
 ## Your data
 Data is saved only in the browser you use. Pasted roster messages are not saved. The live app sends it nowhere. Clearing the browser's site data deletes it.
 

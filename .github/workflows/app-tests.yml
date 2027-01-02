@@ -1,0 +1,43 @@
+# Opens tests.html in a real Chrome. It uses no secrets, and Chrome can only reach
+# the files on GitHub's own computer.
+name: App tests
+
+on:
+  pull_request:
+  # To repeat a failure by hand: Actions, App tests, Run workflow.
+  workflow_dispatch:
+    inputs:
+      date:
+        description: Date and time in Sydney from the log, such as 2027-05-12T12:00
+      first_seed:
+        description: First seed from the log
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Fixed versions. A tag can be moved to other code, a commit cannot.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download Chrome
+        env:
+          VERSION: 159.0.8154.112
+          SHA256: 6b10f4a9d82f26bff4c2ad4884f3ff955245de7cd8c9ec0745eee485fdd2f4eb
+        run: |
+          cd "$RUNNER_TEMP"
+          stop() { echo "::error title=Download of Chrome failed::$1 The app was not tested. This is not a problem in the app."; exit 1; }
+          curl --fail --silent --show-error --location --retry 3 --max-time 120 --output chrome.zip \
+            "https://storage.googleapis.com/chrome-for-testing-public/$VERSION/linux64/chrome-linux64.zip" \
+            || stop "Chrome $VERSION could not be downloaded. Try Re-run jobs."
+          echo "$SHA256  chrome.zip" | sha256sum --check --quiet || stop "The downloaded file is not the Chrome we expect."
+          unzip -q chrome.zip || stop "The downloaded file could not be opened."
+      - name: Run the tests
+        env:
+          DATE: ${{ inputs.date }}
+          FIRST_SEED: ${{ inputs.first_seed }}
+        run: CHROME="$RUNNER_TEMP/chrome-linux64/chrome" node .github/app_tests.mjs

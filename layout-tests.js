@@ -139,8 +139,10 @@ async function checkLayout(check) {
     await view.close();
   }
 
-  { // The same total for a week everywhere
-    const view = await open([1440, 900]);
+  { // The same total for a week everywhere. Only the shifts of this week, because the
+    // other ones have a fixed date and can also be in this week.
+    const now = layoutData();
+    const view = await openPage({ ...now, shifts: now.shifts.slice(0, 2) }, 1440, 900);
     view.run("openDay(todayText())");
     const cells = [...view.$("#month-days").children];
     const today = cells.findIndex((cell) => cell.dataset.date === todayText());
