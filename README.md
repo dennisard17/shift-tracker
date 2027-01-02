@@ -7,6 +7,7 @@ One dashboard for casual shifts, hours and estimated pay
 - Set a weekday rate for each workplace, and Saturday and Sunday rates if they are different.
 - Paste a roster message, check the shifts found, then save them. Or type a shift yourself.
 - See a whole month in a calendar, and tap a day to see or add shifts.
+- On a laptop or tablet: a menu on the left, and a month with times, workplaces, the total of each week, and the chosen day next to it.
 - See all shifts grouped by week. Past weeks are grouped by month.
 - See the hours and estimated pay before tax for each shift, week and month. They use rostered times.
 - See your earnings per month or week, what is earned and planned, your average per hour at each workplace, and how it compares with your usual.
@@ -17,7 +18,7 @@ One dashboard for casual shifts, hours and estimated pay
 
 ## How to open it
 Download or clone the repo, then open `index.html` in a browser. There is nothing to install.
-Open `tests.html` to run the tests for the rules.
+Open `tests.html` to run the tests for the rules. The tests of the layout only run from a web address, for example with `python3 -m http.server 8000 --bind 127.0.0.1`.
 
 ## Your data
 Data is saved only in the browser you use. Pasted roster messages are not saved. The live app sends it nowhere. Clearing the browser's site data deletes it.

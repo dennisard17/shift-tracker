@@ -1,4 +1,5 @@
-/* Phone first and dark only. The page is one narrow column on every screen.
+/* Phone first and dark only. The page is one narrow column. From 768 px wide it gets
+   a menu on the left, and Calendar uses the width, see "Wide screens" at the end.
    One colour means a workplace: --place is set by the script. The four brand
    colours together mean Rosterin. */
 @font-face {
@@ -39,6 +40,7 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+.only-wide { display: none; }
 
 html { background: var(--ground); scroll-padding: calc(1rem + var(--safe-top)) 0 calc(9rem + var(--safe-bottom)); }
 
@@ -81,6 +83,8 @@ h1:focus, h2:focus { outline: none; } /* only focused for screen readers */
 }
 .screen > form { flex: 1; }
 #home-screen { gap: 1.625rem; }
+#home-screen .screen-head:not(:has(.greets)) { flex-wrap: wrap; } /* only with very large text */
+#day-panel, #day-scroll { display: contents; }
 
 .screen-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; min-height: 2.75rem; }
 .screen-head h1, .screen-name { font: 600 1.25rem var(--titles); }
@@ -185,8 +189,8 @@ button.avatar:active { --avatar-ground: var(--border); }
 #home-screen, #shifts-screen { padding-bottom: calc(9.5rem + var(--safe-bottom) + var(--update-space, 0rem)); } /* room for both, so the last item is free */
 #earnings-screen { padding-bottom: calc(6rem + var(--safe-bottom) + var(--update-space, 0rem)); }
 #tabs { position: fixed; right: 0; bottom: 0; left: 0; z-index: 1; max-width: 34rem; margin: 0 auto; pointer-events: none; }
-#tabs nav { display: flex; padding: 0.375rem 1.25rem max(0.75rem, var(--safe-bottom)); border-top: 1px solid var(--line); background: var(--ground); pointer-events: auto; }
-#tabs nav button {
+#tabs #menu { display: flex; padding: 0.375rem 1.25rem max(0.75rem, var(--safe-bottom)); border-top: 1px solid var(--line); background: var(--ground); pointer-events: auto; }
+#menu button {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -199,9 +203,10 @@ button.avatar:active { --avatar-ground: var(--border); }
   color: var(--muted);
   font-size: 0.75rem;
 }
-#tabs nav svg { box-sizing: content-box; padding: 0.25rem 1.125rem; border-radius: 0.875rem; }
-#tabs [aria-current] { color: var(--text); }
-#tabs [aria-current] svg { background: var(--line); }
+#menu #menu-settings { display: none; } /* only on a wide screen */
+#menu button svg { box-sizing: content-box; padding: 0.25rem 1.125rem; border-radius: 0.875rem; }
+#menu [aria-current] { color: var(--text); }
+#menu [aria-current] svg { background: var(--line); }
 #add-area { display: flex; justify-content: flex-end; align-items: center; gap: 0.75rem; padding: 0 1.25rem 0.75rem; }
 #add-shifts { flex-shrink: 0; min-height: 3.25rem; padding: 0 1.375rem; border-radius: 1.625rem; box-shadow: 0 0 0 4px var(--ground); font-size: 1rem; pointer-events: auto; }
 #tab-note { flex: 1; padding: 0.5rem 0.75rem; border: 1px solid var(--border); border-radius: 0.875rem; background: var(--card); }
@@ -283,9 +288,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
   text-align: left;
 }
 .big-time {
-  font: 700 clamp(2.25rem, 13.3vw, 3.25rem)/1 var(--titles);
+  font: 700 min(13.3vw, 3.25rem)/1 var(--titles); /* with large text only the width of the screen counts */
   letter-spacing: -0.03em;
-  white-space: nowrap;
 }
 .next-card .place { font-size: 1.25rem; }
 .no-next { display: grid; gap: 0.25rem; margin: 0; padding: 1.25rem; border-radius: 1.5rem; }
@@ -347,8 +351,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .totals-row p { display: grid; gap: 0.25rem; }
 .totals-row p + p { text-align: right; }
 .totals-row .big-number { white-space: nowrap; }
-.totals-row.long .big-number { font-size: clamp(1.375rem, 7vw, 2rem); }
-.big-number { font: 700 clamp(1.75rem, 9.5vw, 2.5rem)/1 var(--titles); letter-spacing: -0.02em; }
+.totals-row.long .big-number { font-size: min(7vw, 2rem); }
+.big-number { font: 700 min(9.5vw, 2.5rem)/1 var(--titles); letter-spacing: -0.02em; }
 
 #later-list { display: grid; gap: 0.5rem; margin-top: 0.75rem; }
 .later-row {
@@ -438,7 +442,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 
 .month-head { display: flex; align-items: center; margin-right: -0.625rem; }
 .month-head h1 { flex: 1; font: 700 clamp(1.5rem, 7.2vw, 1.75rem)/1.1 var(--titles); letter-spacing: -0.02em; }
-.month-head button { display: grid; flex-shrink: 0; place-items: center; width: 2.75rem; padding: 0; border: 0; }
+.month-head > button { display: grid; flex-shrink: 0; place-items: center; width: 2.75rem; padding: 0; border: 0; }
 
 .month-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.25rem; }
 .weekday-names { margin-bottom: 0.5rem; color: var(--muted); font-size: 0.75rem; text-align: center; }
@@ -463,7 +467,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .day-cell.other-month { background: transparent; color: #7f8c96; }
 .day-cell[aria-pressed="true"] { outline: 2px solid var(--text); }
 .day-cell:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
-.cell-number { min-width: 1.625rem; border-radius: 0.5625rem; text-align: center; }
+.cell-number { min-width: min(1.625rem, 100%); border-radius: 0.5625rem; text-align: center; }
 [aria-current="date"] .cell-number { background: var(--text); color: var(--ground); }
 .bar {
   width: 100%;
@@ -509,7 +513,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
   padding: 0.25rem 0;
   border: 0;
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: min(0.75rem, 6vw);
   font-weight: 400;
   white-space: nowrap;
 }
@@ -523,6 +527,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 #bars-legend > span { display: flex; align-items: center; gap: 0.4375rem; }
 #bars-legend > span > span { width: 0.75rem; height: 0.75rem; border-radius: 0.25rem; }
 #average-list { display: grid; gap: 0.5rem; margin-top: 0.75rem; padding: 0; list-style: none; }
+#average-list .later-row { flex-wrap: wrap; } /* only with very large text */
 @media (max-width: 389px) { /* use the full width, so each week is 44px wide */
   #bars { margin-right: -1.25rem; margin-left: -1.25rem; }
 }
@@ -774,3 +779,112 @@ dialog .buttons { flex-wrap: wrap; justify-content: flex-end; margin-top: 1.25re
 #ask-text { margin-top: 0.5rem; color: var(--soft); white-space: pre-line; }
 #rate-choice { gap: 0; margin-top: 1rem; }
 #rate-choice .choice { color: var(--text); }
+
+/* ---------- Wide screens (wide.js moves the parts) ---------- */
+
+@media (min-width: 48em) and (min-height: 30em) {
+  :root { --menu: 5.5rem; }
+  body { max-width: none; padding-left: var(--menu); }
+  .screen { max-width: 34rem; margin: 0 auto; }
+  .only-wide { display: revert; }
+  #open-settings, #brand-name, #app-name > .only-read, #month-places { display: none; }
+
+  #menu {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    width: var(--menu);
+    padding: calc(1.25rem + var(--safe-top)) 0.5rem calc(1rem + var(--safe-bottom));
+    border-right: 1px solid var(--line);
+    overflow-y: auto;
+  }
+  #menu button { display: flex; flex: none; border-radius: 0.875rem; }
+  #menu [aria-current] { background: var(--line); }
+  #menu [aria-current] svg { background: none; }
+  #menu #menu-settings { display: flex; margin-top: auto; }
+  #menu .avatar { --avatar: 1.75rem; border-width: 0.125rem; }
+  #menu-name { min-height: 2.75rem; font: 700 1.75rem/2.75rem var(--titles); letter-spacing: -0.03em; text-align: center; white-space: nowrap; }
+  #menu-name #logo-rest { display: none; }
+
+  #home-title, #greeting { font-size: 1.75rem; }
+  #home-screen, #shifts-screen { padding-bottom: calc(6rem + var(--update-space, 0rem)); }
+  #earnings-screen { padding-bottom: calc(2rem + var(--update-space, 0rem)); }
+  #tabs { left: var(--menu); }
+  #tabs #add-area { padding-bottom: 1.25rem; }
+
+  /* Calendar, Month */
+  #shifts-screen:has(> #month-view:not([hidden])), #shifts-screen:not([hidden]):has(> #month-view:not([hidden])) ~ #tabs { max-width: 78.5rem; }
+  #shifts-screen:has(> #month-view:not([hidden])) #calendar-head { display: none; }
+  #month-head { gap: 0.5rem; margin-right: 0; }
+  #month-head > button { border-radius: 50%; background: var(--card); }
+  #month-view .month-grid { grid-template-columns: repeat(7, minmax(0, 1fr)) 5.25rem; gap: 0.375rem; }
+  .weekday-names { text-align: left; }
+  .weekday-names span { padding-left: 0.5rem; }
+  #month-days .day-cell {
+    /* Uses the height of the screen, but a day always has room for its shifts. */
+    position: relative;
+    align-items: stretch;
+    gap: 0.1875rem;
+    min-height: clamp(5.75rem, calc((100dvh - 11rem) / var(--weeks) - 0.375rem), 8.5rem);
+    border-radius: 0.875rem;
+    text-align: left;
+    container-type: inline-size;
+  }
+  #month-days .cell-number { align-self: flex-start; padding: 0 0.25rem; font: 600 0.9375rem/1.375rem var(--titles); }
+  #month-days .plus { position: absolute; top: 0.1875rem; right: 0.5rem; margin: 0; }
+  #month-days .bar { padding: 0.125rem 0.1875rem; border-radius: 0.4375rem; font-size: 0.6875rem; line-height: 1.3; text-align: left; font-variant-numeric: tabular-nums; }
+  .bar-end { display: none; }
+  @container (min-width: 4.75rem) { .bar-end { display: inline; } } /* the width of the day, so a time is never cut off */
+  .bar-place { display: block; overflow: hidden; font-weight: 500; text-overflow: ellipsis; }
+  @container (min-width: 5.625rem) { /* larger text, if the whole time still fits */
+    #month-days .bar { font-size: 0.8125rem; }
+    .bar-place { font-size: 0.75rem; }
+  }
+  #month-days .more { padding-left: 0.1875rem; color: var(--soft); }
+  /* Days of another month: dark with light text, so they are dim but readable. */
+  #month-days .other { border-color: transparent; background: transparent; color: var(--muted); }
+  .other .bar { background: color-mix(in srgb, var(--place) 24%, var(--ground)); color: var(--soft); }
+  .week-total { display: flex; flex-direction: column; justify-content: center; min-width: 0; padding-left: 0.375rem; font-size: 0.875rem; }
+  .week-total strong { font: 600 1.0625rem/1.3 var(--titles); }
+  .week-total .small { color: var(--muted); font-size: 0.6875rem; line-height: 1.35; }
+
+  #by-place { margin-top: 0.5rem; }
+  #by-place-list { display: grid; gap: 0.5rem; margin-top: 0.75rem; padding: 0; list-style: none; }
+  #by-place-list .named { flex: 1; }
+}
+
+@media (min-width: 64em) and (min-height: 30em) { /* the chosen day next to the month */
+  #shifts-screen:has(> #month-view:not([hidden])) { padding: 1rem 1rem 1rem 1.25rem; }
+  #month-view { display: grid; grid-template-columns: minmax(0, 1fr) 17rem; grid-template-rows: auto 1fr; gap: 0.75rem 1rem; }
+  #day-panel {
+    position: sticky;
+    top: calc(1rem + var(--safe-top));
+    display: flex;
+    flex-direction: column;
+    grid-area: 1 / 2 / span 2;
+    align-self: start;
+    height: calc(100dvh - 2rem - var(--safe-top) - var(--update-space, 0rem));
+    border-radius: 1.25rem;
+    background: var(--card);
+    overflow: hidden;
+  }
+  #day-scroll { display: flex; flex: 1; flex-direction: column; gap: 1rem; min-height: 0; padding: 1rem; overflow-y: auto; }
+  #day-detail .row { flex-wrap: wrap; gap: 0 0.75rem; }
+  #day-title { font: 600 1.25rem var(--titles); }
+  #day-panel .later-row { background: var(--ground); }
+  #by-place { margin-top: auto; }
+  #day-panel #add-area { display: grid; justify-content: stretch; padding: 0.75rem 1rem 1rem; border-top: 1px solid var(--line); }
+  #day-panel #add-shifts { box-shadow: none; }
+}
+
+@media (min-width: 80em) and (min-height: 30em) { /* the words next to the pictures */
+  :root { --menu: 11.5rem; }
+  #menu { padding-right: 0.75rem; padding-left: 0.75rem; }
+  #menu button { flex-direction: row; justify-content: flex-start; gap: 0.75rem; padding: 0 0.875rem; font-size: 0.9375rem; }
+  #menu button svg { padding: 0.25rem; }
+  #menu-name { margin-bottom: 1rem; padding-left: 0.875rem; text-align: left; }
+  #menu-name #logo-rest { display: inline-block; }
+}

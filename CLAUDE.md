@@ -53,7 +53,7 @@
 - Every week and month shows its total hours and estimated pay. Titles
   show the year.
 
-- Three tabs at the bottom: Home, Calendar and Earnings. They and the
+- Three tabs at the bottom (on a phone): Home, Calendar and Earnings. They and the
   floating "Add shifts" button (Home and Calendar) show only there.
 - Changing tabs is not a back step. Back from Calendar or Earnings goes to
   Home. Each tab remembers its position (see openTab in screens.js).
@@ -72,6 +72,27 @@
   "Saturday's shift ends at 06:00".
 - The week view shows at least 07:00 to 23:00 and gets longer only when a
   shift needs it. A shift past midnight stays on the day it starts.
+
+## Wide screens
+- One app that adapts, never a second one. The phone layout comes first. The
+  styles are at the end of style.css, and wide.js moves the few parts that need
+  another place in the reading order. Never show the same button twice.
+- From 768 px wide and 480 px high: a menu on the left instead of the tabs at the
+  bottom. From 1024 px the chosen day is next to the month, from 1280 px the menu
+  is wider. A phone on its side is too low, so it stays a phone.
+- Below 768 px nothing may change. Compare old and new before a PR.
+- The menu stays when a form is open. It asks first if something would be lost.
+- All screens except Calendar (Month) keep one readable column in the middle.
+- The Week column counts Monday to Sunday, also days of another month, so it is
+  the same number as on home and in List. The total at the top is only the month.
+  Both come from addUp. Never calculate a total in a second way.
+- Days of another month are dim but readable, with their shifts. A click opens
+  that month.
+- Never cut off a time. If start and end do not fit in the width of the day, show
+  only the start. A wide day has 13px for the time and 12px for the workplace, a
+  narrow day 11px. Both follow the width of the day, not of the screen. With more than two shifts a day shows two and "+1 more".
+- Changing the size of the window keeps the screen, month, day and open form.
+- layout-tests.js tests the whole page in a frame with fake storage.
 
 ## Overlapping shifts
 - Two shifts overlap if they share at least 1 minute of rostered time, also
@@ -181,7 +202,7 @@ allowances, public holiday rates, tax.
 # Tech for level 1
 - Plain HTML, CSS and JavaScript, no frameworks. Runs on GitHub Pages.
 - Save data only in the browser (localStorage).
-- Must work well on a phone.
+- Must work well on a phone first, and on a tablet and laptop.
 - index.html and tests.html load every css and js file with the same
   version, such as app.js?v=21, so browsers never mix old and new files.
   Every PR that changes a css or js file raises this version in both
@@ -281,7 +302,8 @@ allowances, public holiday rates, tax.
 
 # Name of the user (localhost only for now)
 - Signed in with a name, home shows "Hello, [name]" after the R, and an avatar
-  that opens Settings. Without a name or signed out, the header is as always.
+  that opens Settings. On a wide screen the avatar is in the menu. Without a name
+  or signed out, the header is as always.
 - The R never moves, so the opening animation lands on it. The name comes from
   the device, so "osterin" never shows first (greeting-soon in index.html).
 - Ask for a name once per account, and only when the database answered that

@@ -26,6 +26,23 @@ function monthDays(month, shifts) {
   return days;
 }
 
+// The weeks of monthDays with their totals. The days of another month count too, so
+// a week has the same total as on home and in List. dates is only there for a week
+// in two months: [{ days, total, dates }]
+function monthWeeks(month, shifts) {
+  const days = monthDays(month, shifts);
+  return Array.from({ length: days.length / 7 }, (_, i) => {
+    const week = days.slice(i * 7, i * 7 + 7);
+    const [first, last] = [week[0].date, week[6].date]
+      .map((date) => formatDay(date, { day: "numeric", month: "short" }));
+    return {
+      days: week,
+      total: addUp(week.flatMap((day) => day.shifts)),
+      dates: week.every(({ isInMonth }) => isInMonth) ? "" : `${first} - ${last}`,
+    };
+  });
+}
+
 const shiftsInMonth = (month, shifts) => shifts.filter(({ date }) => date.slice(0, 7) === month);
 
 // What to say about the shifts of one day, in order of their start.

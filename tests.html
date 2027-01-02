@@ -10,22 +10,23 @@
   </style>
 </head>
 <body>
-  <h1>Tests for hours.js, week.js, month.js, limit.js, overlap.js, earnings.js, roster.js, install.js, sign-in.js, sync.js and deleting.js</h1>
+  <h1>Tests for hours.js, week.js, month.js, limit.js, overlap.js, earnings.js, roster.js, install.js, sign-in.js, sync.js, deleting.js and the layout</h1>
   <p id="summary"></p>
   <ol id="results"></ol>
 
-  <script src="hours.js?v=32"></script>
-  <script src="week.js?v=32"></script>
-  <script src="month.js?v=32"></script>
-  <script src="limit.js?v=32"></script>
-  <script src="overlap.js?v=32"></script>
-  <script src="earnings.js?v=32"></script>
-  <script src="roster.js?v=32"></script>
-  <script src="install.js?v=32"></script>
-  <script src="sign-in.js?v=32"></script>
-  <script src="sync.js?v=32"></script>
-  <script src="deleting.js?v=32"></script>
-  <script src="sync-tests.js?v=32"></script>
+  <script src="hours.js?v=33"></script>
+  <script src="week.js?v=33"></script>
+  <script src="month.js?v=33"></script>
+  <script src="limit.js?v=33"></script>
+  <script src="overlap.js?v=33"></script>
+  <script src="earnings.js?v=33"></script>
+  <script src="roster.js?v=33"></script>
+  <script src="install.js?v=33"></script>
+  <script src="sign-in.js?v=33"></script>
+  <script src="sync.js?v=33"></script>
+  <script src="deleting.js?v=33"></script>
+  <script src="sync-tests.js?v=33"></script>
+  <script src="layout-tests.js?v=33"></script>
   <script>
     let failed = 0;
     let total = 0;
@@ -876,12 +877,32 @@
         [plays({}, { reduceMotion: true }), plays({}, { isBlocked: true })], [false, false]);
     }
 
+    // ---------- The weeks of the calendar ----------
+    {
+      const shift = (date, rosteredStart, rosteredEnd, rate = 30) => ({ id: date + rosteredStart, workplaceId: "w1", date, rosteredStart, rosteredEnd, breakMinutes: 0, rate });
+      const list = [
+        shift("2026-12-27", "10:00", "12:00"), // the Sunday before
+        shift("2026-12-28", "10:00", "16:00"), shift("2026-12-31", "18:00", "02:00"),
+        shift("2027-01-01", "10:00", "15:00"), shift("2027-01-03", "20:00", "02:30", 40), // Sunday past midnight
+        shift("2027-01-04", "10:00", "11:00"), shift("2027-01-31", "22:00", "06:00"), shift("2027-02-01", "09:00", "12:00"),
+      ];
+      const short = (month) => monthWeeks(month, list).map(({ total, dates }) => [total.minutes / 60, total.cents / 100, dates]);
+      check("Week column: two years and a Sunday past midnight", short("2027-01"),
+        [[25.5, 830, "28 Dec - 3 Jan"], [1, 30, ""], [0, 0, ""], [0, 0, ""], [8, 240, ""]]);
+      check("Week column: the same week from the other month", short("2026-12").at(-1), [25.5, 830, "28 Dec - 3 Jan"]);
+      check("Week column: two months", short("2027-02")[0], [3, 90, ""]);
+      check("Week column: two months in one week", monthWeeks("2027-04", [shift("2027-03-31", "09:00", "12:00"), shift("2027-04-01", "09:00", "12:00")])[0].total.minutes, 360);
+      check("Week column: six weeks", monthWeeks("2027-05", []).length, 6);
+      const groups = groupShifts(list, "2027-01-02");
+      check("Week column: the same total as on home", addUp(groups.thisWeek.shifts).cents, monthWeeks("2027-01", list)[0].total.cents);
+    }
+
     async function checkVersions() {
       const own = localFiles(document);
       check("tests.html: all files have the same version", versionProblems(own), []);
       // A page opened as a file may not read other files.
       if (location.protocol === "file:") {
-        return ". Not checked: the file versions in index.html. Open tests.html on the live site to check them.";
+        return ". Not checked: the layout and the file versions in index.html. Open tests.html on the live site to check them.";
       }
       const text = await (await fetch("index.html", { cache: "no-store" })).text();
       const page = new DOMParser().parseFromString(text, "text/html");
@@ -1034,6 +1055,8 @@
       .catch((error) => check("The sign-in tests can run", String(error), ""))
       .then(() => checkSync(check))
       .catch((error) => check("The sync tests can run", String(error.stack), ""))
+      .then(() => (location.protocol === "file:" ? null : checkLayout(check))) // a file may not read index.html
+      .catch((error) => check("The layout tests can run", String(error.stack), ""))
       .then(checkVersions)
       .catch((error) => {
         check("The file versions can be checked", String(error), "");
